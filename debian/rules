@@ -1,0 +1,31 @@
+#!/usr/bin/make -f
+
+export LDFLAGS+=-Wl,--as-needed
+WAF = ./waf
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	$(WAF) configure \
+		--prefix=/usr \
+		--mandir=/usr/share/man \
+		--strict \
+		--gir \
+		--debug
+
+override_dh_auto_build:
+	$(WAF)
+
+override_dh_auto_clean:
+	$(WAF) clean || true
+	find -name "*.pyc" -delete
+	rm -rf build .waf*
+	dh_auto_clean
+
+override_dh_auto_install:
+	$(WAF) install --destdir=$(CURDIR)/debian/tmp/
+
+override_dh_shlibdeps:
+	dh_shlibdeps
+	dh_girepository -l src:debian/libganv-dev/usr/share/gir-1.0

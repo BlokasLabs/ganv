@@ -1,0 +1,5 @@
+ganv (0~svn4103~dfsg0-1) unstable; urgency=low
+
+  * Initial release (Closes: #665805).
+
+ -- Alessio Treglia <alessio@debian.org>  Mon, 26 Mar 2012 12:28:29 +0200

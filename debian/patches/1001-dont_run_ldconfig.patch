@@ -1,0 +1,18 @@
+Description: Don't run ldconfig after calling the install target
+ and save a bit of time.
+Author: Alessio Treglia <alessio@debian.org>
+Forwarded: not-needed
+---
+ wscript |    1 -
+ 1 file changed, 1 deletion(-)
+
+--- ganv-0~svn4103~dfsg0.orig/wscript
++++ ganv-0~svn4103~dfsg0/wscript
+@@ -177,7 +177,6 @@ def build(bld):
+             install_path = '${LIBDIR}/girepository-1.0',
+             rule         = 'g-ir-compiler ${SRC} -o ${TGT}')
+ 
+-    bld.add_post_fun(autowaf.run_ldconfig)
+ 
+ def test(ctx):
+     autowaf.pre_test(ctx, APPNAME)
