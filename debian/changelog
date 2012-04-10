@@ -1,3 +1,10 @@
+ganv (0~svn4142~dfsg0-1) unstable; urgency=low
+
+  * Imported upstream snapshot svn4124.
+  * Fix Vcs-Browser field.
+
+ -- Alessio Treglia <alessio@debian.org>  Tue, 10 Apr 2012 11:58:54 +0200
+
 ganv (0~svn4103~dfsg0-1) unstable; urgency=low
 
   * Initial release (Closes: #665805).

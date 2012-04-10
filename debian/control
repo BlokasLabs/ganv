@@ -16,7 +16,7 @@ Build-Depends:
 Standards-Version: 3.9.3
 Homepage: http://dev.drobilla.net/browser/trunk/ganv
 Vcs-Git: git://git.debian.org/git/collab-maint/ganv.git
-Vcs-Browser: http://git.debian.org/?p=collab-maint/jalv.git
+Vcs-Browser: http://git.debian.org/?p=collab-maint/ganv.git
 
 Package: libganv-1-1
 Architecture: any
