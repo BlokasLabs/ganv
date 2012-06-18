@@ -52,7 +52,8 @@ enum {
 	ITEM_PROP_0,
 	ITEM_PROP_PARENT,
 	ITEM_PROP_X,
-	ITEM_PROP_Y
+	ITEM_PROP_Y,
+	ITEM_PROP_MANAGED
 };
 
 enum {
@@ -75,6 +76,7 @@ static void
 ganv_item_init(GanvItem* item)
 {
 	item->object.flags |= GANV_ITEM_VISIBLE;
+	item->managed       = FALSE;
 }
 
 /**
@@ -94,7 +96,7 @@ ganv_item_init(GanvItem* item)
  * should use g_object_new() to pass the parameters and
  * ganv_item_construct() to set up the canvas item.
  *
- * Return value: The newly-created item.
+ * Return value: (transfer full): The newly-created item.
  **/
 GanvItem*
 ganv_item_new(GanvItem* parent, GType type, const gchar* first_arg_name, ...)
@@ -120,15 +122,17 @@ static void
 item_post_create_setup(GanvItem* item)
 {
 	GanvItemClass* parent_class = GANV_ITEM_GET_CLASS(item->parent);
-	if (parent_class->add) {
-		parent_class->add(item->parent, item);
-		ganv_canvas_base_request_redraw(item->canvas,
-		                                item->x1, item->y1,
-		                                item->x2 + 1, item->y2 + 1);
-		item->canvas->need_repick = TRUE;
-	} else {
-		g_warning("item added to non-parent item\n");
+	if (!item->managed) {
+		if (parent_class->add) {
+			parent_class->add(item->parent, item);
+		} else {
+			g_warning("item added to non-parent item\n");
+		}
 	}
+	ganv_canvas_base_request_redraw(item->canvas,
+	                                item->x1, item->y1,
+	                                item->x2 + 1, item->y2 + 1);
+	item->canvas->need_repick = TRUE;
 }
 
 /* Set_property handler for canvas items */
@@ -159,6 +163,9 @@ ganv_item_set_property(GObject* gobject, guint param_id,
 		item->y = g_value_get_double(value);
 		ganv_item_request_update(item);
 		break;
+	case ITEM_PROP_MANAGED:
+		item->managed = g_value_get_boolean(value);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(gobject, param_id, pspec);
 		break;
@@ -183,6 +190,9 @@ ganv_item_get_property(GObject* gobject, guint param_id,
 		break;
 	case ITEM_PROP_Y:
 		g_value_set_double(value, item->y);
+		break;
+	case ITEM_PROP_MANAGED:
+		g_value_set_boolean(value, item->managed);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(gobject, param_id, pspec);
@@ -268,7 +278,7 @@ ganv_item_dispose(GObject* object)
 		(*GANV_ITEM_GET_CLASS(item)->unrealize)(item);
 	}
 
-	if (item->parent) {
+	if (!item->managed && item->parent) {
 		if (GANV_ITEM_GET_CLASS(item->parent)->remove) {
 			GANV_ITEM_GET_CLASS(item->parent)->remove(item->parent, item);
 		} else {
@@ -415,6 +425,7 @@ ganv_item_move(GanvItem* item, double dx, double dy)
 /* Convenience function to reorder items in a group's child list.  This puts the
  * specified link after the "before" link. Returns TRUE if the list was changed.
  */
+#if 0
 static gboolean
 put_item_after(GList* link, GList* before)
 {
@@ -469,6 +480,7 @@ put_item_after(GList* link, GList* before)
 
 	return TRUE;
 }
+#endif
 
 /**
  * ganv_item_raise_to_top:
@@ -479,23 +491,7 @@ put_item_after(GList* link, GList* before)
 void
 ganv_item_raise_to_top(GanvItem* item)
 {
-	GList*     link;
-	GanvGroup* parent;
-
-	g_return_if_fail(GANV_IS_ITEM(item));
-
-	if (!item->parent) {
-		return;
-	}
-
-	parent = GANV_GROUP(item->parent);
-	link   = g_list_find(parent->item_list, item);
-	g_assert(link != NULL);
-
-	if (put_item_after(link, parent->item_list_end)) {
-		redraw_if_visible(item);
-		item->canvas->need_repick = TRUE;
-	}
+	fprintf(stderr, "FIXME: ganv_item_raise_to_top\n");
 }
 
 /**
@@ -507,23 +503,7 @@ ganv_item_raise_to_top(GanvItem* item)
 void
 ganv_item_lower_to_bottom(GanvItem* item)
 {
-	GList*     link;
-	GanvGroup* parent;
-
-	g_return_if_fail(GANV_IS_ITEM(item));
-
-	if (!item->parent) {
-		return;
-	}
-
-	parent = GANV_GROUP(item->parent);
-	link   = g_list_find(parent->item_list, item);
-	g_assert(link != NULL);
-
-	if (put_item_after(link, NULL)) {
-		redraw_if_visible(item);
-		item->canvas->need_repick = TRUE;
-	}
+	fprintf(stderr, "FIXME: ganv_item_lower_to_bottom\n");
 }
 
 /**
@@ -642,7 +622,7 @@ ganv_item_ungrab(GanvItem* item, guint32 etime)
 /**
  * ganv_item_i2w_affine:
  * @item: A canvas item
- * @affine: An affine transformation matrix (return value).
+ * @matrix: An affine transformation matrix (return value).
  *
  * Gets the affine transform that converts from the item's coordinate system to
  * world coordinates.
@@ -709,7 +689,7 @@ ganv_item_i2w(GanvItem* item, double* x, double* y)
 /**
  * ganv_item_i2c_affine:
  * @item: A canvas item.
- * @affine: An affine transformation matrix (return value).
+ * @matrix: An affine transformation matrix (return value).
  *
  * Gets the affine transform that converts from item-relative coordinates to
  * canvas pixel coordinates.
@@ -2058,7 +2038,7 @@ add_idle(GanvCanvasBase* canvas)
  *
  * Queries the root group of a canvas.
  *
- * Return value: The root group of the specified canvas.
+ * Return value: (transfer none): The root group of the specified canvas.
  **/
 GanvItem*
 ganv_canvas_base_root(GanvCanvasBase* canvas)
@@ -2327,8 +2307,8 @@ ganv_canvas_base_update_now(GanvCanvasBase* canvas)
  * Looks for the item that is under the specified position, which must be
  * specified in world coordinates.
  *
- * Return value: The sought item, or NULL if no item is at the specified
- * coordinates.
+ * Return value: (transfer none): The sought item, or NULL if no item is at the
+ * specified coordinates.
  **/
 GanvItem*
 ganv_canvas_base_get_item_at(GanvCanvasBase* canvas, double x, double y)
@@ -2438,7 +2418,7 @@ ganv_canvas_base_request_redraw(GanvCanvasBase* canvas, int x1, int y1, int x2, 
 /**
  * ganv_canvas_base_w2c_affine:
  * @canvas: A canvas.
- * @affine: An affine transformation matrix (return value).
+ * @matrix: An affine transformation matrix (return value).
  *
  * Gets the affine transform that converts from world coordinates to canvas
  * pixel coordinates.
@@ -2649,6 +2629,14 @@ ganv_item_class_init(GanvItemClass* class)
 	                        _("Y"),
 	                        _("Y"),
 	                        -G_MAXDOUBLE, G_MAXDOUBLE, 0.0,
+	                        (G_PARAM_READABLE | G_PARAM_WRITABLE)));
+
+	g_object_class_install_property
+	    (gobject_class, ITEM_PROP_MANAGED,
+	    g_param_spec_boolean("managed",
+	                        _("Managed"),
+	                        _("Whether the item is managed by its parent"),
+	                         0,
 	                        (G_PARAM_READABLE | G_PARAM_WRITABLE)));
 
 	item_signals[ITEM_EVENT]

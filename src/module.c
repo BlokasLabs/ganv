@@ -43,7 +43,6 @@ static GanvBoxClass* parent_class;
 
 enum {
 	PROP_0,
-	PROP_SHOW_PORT_LABELS
 };
 
 static void
@@ -58,15 +57,12 @@ ganv_module_init(GanvModule* module)
 	GANV_NODE(module)->impl->can_tail = FALSE;
 
 	impl->ports = g_ptr_array_new();
-	impl->icon_box          = NULL;
-	impl->embed_item        = NULL;
-	impl->embed_width       = 0;
-	impl->embed_height      = 0;
-	impl->widest_input      = 0.0;
-	impl->widest_output     = 0.0;
-	impl->show_port_labels  = FALSE;
-	impl->must_resize       = TRUE;
-	impl->port_size_changed = FALSE;
+	impl->embed_item    = NULL;
+	impl->embed_width   = 0;
+	impl->embed_height  = 0;
+	impl->widest_input  = 0.0;
+	impl->widest_output = 0.0;
+	impl->must_resize   = TRUE;
 }
 
 static void
@@ -79,8 +75,8 @@ ganv_module_destroy(GtkObject* object)
 	GanvModuleImpl* impl   = module->impl;
 
 	if (impl->ports) {
-		  FOREACH_PORT(impl->ports, p) {
-			  g_object_unref(GTK_OBJECT(*p));
+		FOREACH_PORT(impl->ports, p) {
+			g_object_unref(GTK_OBJECT(*p));
 		}
 		g_ptr_array_free(impl->ports, TRUE);
 		impl->ports = NULL;
@@ -100,24 +96,7 @@ ganv_module_set_property(GObject*      object,
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_MODULE(object));
 
-	GanvModule*     module = GANV_MODULE(object);
-	GanvModuleImpl* impl   = module->impl;
-
 	switch (prop_id) {
-	case PROP_SHOW_PORT_LABELS: {
-		const gboolean tmp = g_value_get_boolean(value);
-		if (impl->show_port_labels != tmp) {
-			impl->show_port_labels  = tmp;
-			impl->port_size_changed = TRUE;
-			impl->must_resize       = TRUE;
-			/* FIXME
-			   FOREACH_PORT_CONST(gobj()->ports, p) {
-			   (*p)->show_label(b);
-			   }*/
-			ganv_item_request_update(GANV_ITEM(object));
-		}
-		break;
-	}
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
 		break;
@@ -133,11 +112,7 @@ ganv_module_get_property(GObject*    object,
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_MODULE(object));
 
-	GanvModule*     module = GANV_MODULE(object);
-	GanvModuleImpl* impl   = module->impl;
-
 	switch (prop_id) {
-		GET_CASE(SHOW_PORT_LABELS, boolean, impl->show_port_labels);
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
 		break;
@@ -185,9 +160,6 @@ measure(GanvModule* module, Metrics* m)
 		if (canvas_title) {
 			contents_width += title_w;
 		}
-		if (impl->icon_box) {
-			contents_width += MODULE_ICON_SIZE + PAD;
-		}
 
 		m->embed_x      = 0;
 		m->input_width  = ganv_module_get_empty_port_breadth(module);
@@ -208,9 +180,6 @@ measure(GanvModule* module, Metrics* m)
 		? title_w + 10.0
 		: 1.0;
 
-	if (impl->icon_box)
-		m->width += MODULE_ICON_SIZE + 2;
-
 	// Title is wide, put inputs and outputs beside each other
 	m->horiz = (impl->widest_input + impl->widest_output + 10.0
 	            < MAX(m->width, impl->embed_width));
@@ -219,7 +188,7 @@ measure(GanvModule* module, Metrics* m)
 	m->input_width  = impl->widest_input;
 	m->output_width = impl->widest_output;
 	double expand_w = (m->horiz ? (m->width / 2.0) : m->width) - hor_pad;
-	if (impl->show_port_labels && !impl->embed_item) {
+	if (!impl->embed_item) {
 		m->input_width  = MAX(impl->widest_input,  expand_w);
 		m->output_width = MAX(impl->widest_output, expand_w);
 	}
@@ -258,38 +227,29 @@ measure(GanvModule* module, Metrics* m)
 static void
 place_title(GanvModule* module, GanvDirection dir)
 {
-	GanvBox* box = GANV_BOX(module);
+	GanvBox*  box          = GANV_BOX(module);
+	GanvText* canvas_title = GANV_NODE(module)->impl->label;
 
 	double title_w, title_h;
 	title_size(module, &title_w, &title_h);
 
-	GanvText*       canvas_title = GANV_NODE(module)->impl->label;
-	GanvModuleImpl* impl         = module->impl;
-
 	if (!canvas_title) {
 		return;
 	} else if (dir == GANV_DIRECTION_RIGHT) {
-		if (impl->icon_box) {
-			ganv_item_set(GANV_ITEM(canvas_title),
-			              "x", MODULE_ICON_SIZE + 1.0,
-			              NULL);
-		} else {
-			ganv_item_set(GANV_ITEM(canvas_title),
-			              "x", ((ganv_box_get_width(box) / 2.0)
-			                    - (title_w / 2.0)),
-			              NULL);
-		}
+		ganv_item_set(GANV_ITEM(canvas_title),
+		              "x", (ganv_box_get_width(box) - title_w) / 2.0,
+		              "y", 2.0,
+		              NULL);
 	} else {
 		ganv_item_set(GANV_ITEM(canvas_title),
-		              "x", ((ganv_box_get_width(box) / 2.0)
-		                    - (title_w / 2.0)),
-		              "y", ganv_module_get_empty_port_depth(module) + 2.0,
+		              "x", (ganv_box_get_width(box) - title_w) / 2.0,
+		              "y", ganv_module_get_empty_port_depth(module) + 1.0,
 		              NULL);
 	}
 }
 
 static void
-resize_horiz(GanvModule* module)
+resize_right(GanvModule* module)
 {
 	GanvCanvas*     canvas = GANV_CANVAS(GANV_ITEM(module)->canvas);
 	GanvModuleImpl* impl   = module->impl;
@@ -300,10 +260,8 @@ resize_horiz(GanvModule* module)
 	double title_w, title_h;
 	title_size(module, &title_w, &title_h);
 
-	// Basic height contains title, icon
+	// Basic height contains title
 	double header_height = 2.0 + title_h;
-
-	double height = header_height;
 
 	if (impl->embed_item) {
 		ganv_item_set(impl->embed_item,
@@ -333,8 +291,8 @@ resize_horiz(GanvModule* module)
 		if (p->impl->is_input) {
 			y = header_height + 2.0 + (i * (h + 2.0));
 			++i;
-			ganv_box_set_width(pbox, m.input_width);
 			ganv_node_move_to(pnode, 0.0, y);
+			ganv_box_set_width(pbox, m.input_width);
 			last_was_input = TRUE;
 
 			ganv_canvas_for_each_edge_to(
@@ -344,10 +302,8 @@ resize_horiz(GanvModule* module)
 				y = header_height + 2.0 + (i * (h + 2.0));
 				++i;
 			}
+			ganv_node_move_to(pnode, m.width - m.output_width, y);
 			ganv_box_set_width(pbox, m.output_width);
-			ganv_node_move_to(pnode,
-			                  m.width - ganv_box_get_width(pbox),
-			                  y);
 			last_was_input = FALSE;
 
 			ganv_canvas_for_each_edge_from(
@@ -359,7 +315,7 @@ resize_horiz(GanvModule* module)
 		h += header_height;
 	}
 
-	height = y + h + 4.0;
+	double height = y + h + 4.0;
 	if (impl->embed_item && m.embed_between)
 		height = MAX(height, impl->embed_height + header_height + 2.0);
 
@@ -369,7 +325,7 @@ resize_horiz(GanvModule* module)
 }
 
 static void
-resize_vert(GanvModule* module)
+resize_down(GanvModule* module)
 {
 	GanvCanvas*     canvas = GANV_CANVAS(GANV_ITEM(module)->canvas);
 	GanvModuleImpl* impl   = module->impl;
@@ -396,9 +352,10 @@ resize_vert(GanvModule* module)
 		+ impl->embed_height + (port_depth * 2.0);
 
 	// Move ports to appropriate locations
-	int      i              = 0;
-	gboolean last_was_input = FALSE;
-	double   x              = 0.0;
+	guint  in_count  = 0;
+	guint  out_count = 0;
+	double in_x      = 0.0;
+	double out_x     = 0.0;
 	FOREACH_PORT(impl->ports, pi) {
 		GanvPort* const p     = (*pi);
 		GanvBox*  const pbox  = GANV_BOX(p);
@@ -406,30 +363,21 @@ resize_vert(GanvModule* module)
 		ganv_box_set_width(pbox, port_breadth);
 		ganv_box_set_height(pbox, port_depth);
 		if (p->impl->is_input) {
-			x = PAD + (i * (port_breadth + PAD));
-			++i;
-			ganv_node_move_to(pnode, x, 0);
-			last_was_input = TRUE;
-
+			in_x = PAD + (in_count++ * (port_breadth + PAD));
+			ganv_node_move_to(pnode, in_x, 0);
 			ganv_canvas_for_each_edge_to(canvas, pnode,
 			                             ganv_edge_update_location);
 		} else {
-			if (!last_was_input) {
-				x = PAD + (i * (port_breadth + PAD));
-				++i;
-			}
-			ganv_node_move_to(pnode,
-			                  x,
-			                  height - ganv_box_get_height(pbox));
-			last_was_input = FALSE;
-
+			out_x = PAD + (out_count++ * (port_breadth + PAD));
+			ganv_node_move_to(pnode, out_x, height - ganv_box_get_height(pbox));
 			ganv_canvas_for_each_edge_from(canvas, pnode,
 			                               ganv_edge_update_location);
 		}
 	}
 
-	ganv_box_set_width(GANV_BOX(module), m.width);
 	ganv_box_set_height(GANV_BOX(module), height);
+	ganv_box_set_width(GANV_BOX(module),
+	                   MAX(title_w, MAX(in_x, out_x) + port_breadth) + PAD);
 
 	place_title(module, GANV_DIRECTION_DOWN);
 }
@@ -473,20 +421,17 @@ layout(GanvNode* self)
 		             NULL);
 	}
 
+	measure_ports(module);
+
 	ganv_box_set_width(GANV_BOX(module), label_w + (MODULE_LABEL_PAD * 2.0));
 	ganv_box_set_height(GANV_BOX(module), label_h);
 
-	if (impl->port_size_changed) {
-		measure_ports(module);
-		impl->port_size_changed = FALSE;
-	}
-
 	switch (canvas->direction) {
 	case GANV_DIRECTION_RIGHT:
-		resize_horiz(module);
+		resize_right(module);
 		break;
 	case GANV_DIRECTION_DOWN:
-		resize_vert(module);
+		resize_down(module);
 		break;
 	}
 
@@ -496,11 +441,7 @@ layout(GanvNode* self)
 static void
 ganv_module_resize(GanvNode* self)
 {
-	GanvModule* module = GANV_MODULE(self);
-
-	if (module->impl->must_resize) {
-		layout(self);
-	}
+	layout(self);
 
 	if (parent_class->parent_class.resize) {
 		parent_class->parent_class.resize(self);
@@ -508,71 +449,34 @@ ganv_module_resize(GanvNode* self)
 }
 
 static void
+ganv_module_redraw_text(GanvNode* self)
+{
+	FOREACH_PORT(GANV_MODULE(self)->impl->ports, p) {
+		ganv_node_redraw_text(GANV_NODE(*p));
+	}
+
+	if (parent_class->parent_class.redraw_text) {
+		parent_class->parent_class.redraw_text(self);
+	}
+}
+
+static void
 ganv_module_add_port(GanvModule* module,
                      GanvPort*   port)
 {
-	GanvModuleImpl* impl = module->impl;
+	GanvCanvas*     canvas = GANV_CANVAS(GANV_ITEM(module)->canvas);
+	GanvModuleImpl* impl   = module->impl;
 
 	const double width = ganv_port_get_natural_width(port);
 	if (port->impl->is_input && width > impl->widest_input) {
 		impl->widest_input = width;
-		impl->must_resize  = TRUE;
 	} else if (!port->impl->is_input && width > impl->widest_output) {
 		impl->widest_output = width;
-		impl->must_resize   = TRUE;
 	}
 
-#if 0
-
-	double port_x, port_y;
-
-	// Place vertically
-	if (canvas()->direction() == Canvas::HORIZONTAL) {
-		if (gobj()->ports->len != 0) {
-			const Port* const last_port = *back();
-			port_y = last_port->get_y() + last_port->get_height() + 1;
-		} else {
-			port_y = 2.0 + title_height();
-		}
-	} else {
-		if (p->is_input()) {
-			port_y = 0.0;
-		} else {
-			port_y = get_height() - get_empty_port_depth();
-		}
-	}
-
-	// Place horizontally
-	Metrics m;
-	calculate_metrics(m);
-
-	set_width(m.width);
-	if (p->is_input()) {
-		p->set_width(m.input_width);
-		port_x = 0;
-	} else {
-		p->set_width(m.output_width);
-		port_x = m.width - p->get_width();
-	}
-
-	p->move_to(port_x, port_y);
-
-	g_ptr_array_add(gobj()->ports, p->gobj());
-	if (canvas()->direction() == Canvas::HORIZONTAL) {
-		set_height(p->get_y() + p->get_height() + 1);
-	}
-
-	place_title();
-#endif
 	impl->must_resize = TRUE;
 
 	g_ptr_array_add(impl->ports, port);
-	//if (canvas()->direction() == Canvas::HORIZONTAL) {
-	//	set_height(p->get_y() + p->get_height() + 1);
-	//}
-
-	GanvCanvas* canvas = GANV_CANVAS(GANV_ITEM(module)->canvas);
-
 	place_title(module, canvas->direction);
 	ganv_item_request_update(GANV_ITEM(module));
 }
@@ -648,6 +552,10 @@ ganv_module_update(GanvItem* item, int flags)
 	FOREACH_PORT(module->impl->ports, p) {
 		ganv_item_invoke_update(GANV_ITEM(*p), flags);
 	}
+
+	if (module->impl->embed_item) {
+		ganv_item_invoke_update(GANV_ITEM(module->impl->embed_item), flags);
+	}
 }
 
 static void
@@ -675,6 +583,12 @@ ganv_module_draw(GanvItem* item,
 		GANV_ITEM_GET_CLASS(GANV_ITEM(*p))->draw(
 			GANV_ITEM(*p), cr, cx, cy, width, height);
 	}
+
+	// Draw embed item
+	if (module->impl->embed_item) {
+		GANV_ITEM_GET_CLASS(module->impl->embed_item)->draw(
+			module->impl->embed_item, cr, cx, cy, width, height);
+	}
 }
 
 static void
@@ -687,6 +601,9 @@ ganv_module_move_to(GanvNode* node,
 	FOREACH_PORT(module->impl->ports, p) {
 		ganv_node_move(GANV_NODE(*p), 0.0, 0.0);
 	}
+	if (module->impl->embed_item) {
+		ganv_item_move(GANV_ITEM(module->impl->embed_item), 0.0, 0.0);
+	}
 }
 
 static void
@@ -698,6 +615,9 @@ ganv_module_move(GanvNode* node,
 	GANV_NODE_CLASS(parent_class)->move(node, dx, dy);
 	FOREACH_PORT(module->impl->ports, p) {
 		ganv_node_move(GANV_NODE(*p), 0.0, 0.0);
+	}
+	if (module->impl->embed_item) {
+		ganv_item_move(GANV_ITEM(module->impl->embed_item), 0.0, 0.0);
 	}
 }
 
@@ -761,9 +681,10 @@ ganv_module_class_init(GanvModuleClass* class)
 	item_class->draw   = ganv_module_draw;
 	item_class->point  = ganv_module_point;
 
-	node_class->move    = ganv_module_move;
-	node_class->move_to = ganv_module_move_to;
-	node_class->resize  = ganv_module_resize;
+	node_class->move        = ganv_module_move;
+	node_class->move_to     = ganv_module_move_to;
+	node_class->resize      = ganv_module_resize;
+	node_class->redraw_text = ganv_module_redraw_text;
 }
 
 GanvModule*
@@ -807,45 +728,6 @@ ganv_module_get_empty_port_depth(const GanvModule* module)
 		GANV_ITEM(module)->canvas);
 
 	return ganv_canvas_get_font_size(canvas);
-}
-
-void
-ganv_module_set_icon(GanvModule* module,
-                     GdkPixbuf*  icon)
-{
-	fprintf(stderr, "FIXME: icon\n");
-	return;
-#if 0
-	GanvModuleImpl* impl = module->impl;
-
-	if (impl->icon_box) {
-		gtk_object_destroy(GTK_OBJECT(impl->icon_box));
-		impl->icon_box = NULL;
-	}
-
-	if (icon) {
-		impl->icon_box = ganv_item_new(module,
-		                               ganv_canvas_base_pixbuf_get_type(),
-		                               "x", 8.0,
-		                               "y", 10.0,
-		                               "pixbuf", icon,
-		                               NULL);
-
-		const double icon_w = gdk_pixbuf_get_width(icon);
-		const double icon_h = gdk_pixbuf_get_height(icon);
-		const double scale  = MODULE_ICON_SIZE / ((icon_w > icon_h)
-		                                          ? icon_w : icon_h);
-		const double scale_trans[6] = {
-			scale, 0.0, 0.0,
-			scale, 0.0, 0.0
-		};
-
-		ganv_item_affine_relative(impl->icon_box, scale_trans);
-		ganv_item_raise_to_top(impl->icon_box);
-		ganv_item_show(impl->icon_box);
-	}
-	impl->must_resize = TRUE;
-#endif
 }
 
 static void
@@ -922,9 +804,20 @@ ganv_module_embed(GanvModule* module,
 }
 
 void
-ganv_module_for_each_port(GanvModule*      module,
-                          GanvPortFunction f,
-                          void*            data)
+ganv_module_set_direction(GanvModule*   module,
+                          GanvDirection direction)
+{
+	FOREACH_PORT(module->impl->ports, p) {
+		ganv_port_set_direction(*p, direction);
+	}
+	module->impl->must_resize = TRUE;
+	ganv_module_resize(GANV_NODE(module));
+}
+
+void
+ganv_module_for_each_port(GanvModule*  module,
+                          GanvPortFunc f,
+                          void*        data)
 {
 	GanvModuleImpl* impl = module->impl;
 	const int       len  = impl->ports->len;

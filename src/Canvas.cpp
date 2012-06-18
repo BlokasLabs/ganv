@@ -164,9 +164,12 @@ struct GanvCanvasImpl {
 
 	void resize(double width, double height);
 
-	void for_each_edge_from(const GanvNode* tail, GanvEdgeFunction f);
-	void for_each_edge_to(const GanvNode* head, GanvEdgeFunction f);
-	void for_each_edge_on(const GanvNode* node, GanvEdgeFunction f);
+	void set_zoom_and_font_size(double zoom, double points);
+
+	void for_each_node(GanvNodeFunc f, void* data);
+	void for_each_edge_from(const GanvNode* tail, GanvEdgeFunc f);
+	void for_each_edge_to(const GanvNode* head, GanvEdgeFunc f);
+	void for_each_edge_on(const GanvNode* node, GanvEdgeFunc f);
 
 	void add_item(GanvNode* i);
 	bool remove_item(GanvNode* i);
@@ -182,15 +185,15 @@ struct GanvCanvasImpl {
 	void selection_move_finished();
 
 #ifdef HAVE_AGRAPH
-	GVNodes layout_dot(bool use_length_hints, const std::string& filename);
+	GVNodes layout_dot(const std::string& filename);
 #endif
 
 	void remove_edge(GanvEdge* c);
 	bool are_connected(const GanvNode* tail,
-	                   const GanvNode* head);
+	                   const GanvNode* head) const;
 	GanvEdge*
 	get_edge_between(const GanvNode* tail,
-	                 const GanvNode* head);
+	                 const GanvNode* head) const;
 
 	typedef std::set<GanvEdge*, TailHeadOrder> Edges;
 	typedef std::set<GanvEdge*, HeadTailOrder> DstEdges;
@@ -450,7 +453,7 @@ gv_set(void* subject, const char* key, double value)
 }
 
 GVNodes
-GanvCanvasImpl::layout_dot(bool use_length_hints, const std::string& filename)
+GanvCanvasImpl::layout_dot(const std::string& filename)
 {
 	GVNodes nodes;
 
@@ -520,9 +523,10 @@ GanvCanvasImpl::layout_dot(bool use_length_hints, const std::string& filename)
 				agsafeset(pnode, (char*)"shape", (char*)"box", NULL);
 				agsafeset(pnode, (char*)"margin", (char*)"0", NULL);
 				agsafeset(pnode, (char*)"pin", (char*)"true", NULL);
-				agsafeset(pnode, (char*)"label",
-				          (char*)ganv_node_get_label(GANV_NODE(port)),
-				          NULL);
+				const char* port_label = ganv_node_get_label(GANV_NODE(port));
+				if (_gcanvas->direction == GANV_DIRECTION_RIGHT && port_label) {
+					agsafeset(pnode, (char*)"label", (char*)port_label, NULL);
+				}
 
 				// Fix position (we don't want ports to be arranged)
 				// (TODO: I don't think dot actually supports this...)
@@ -607,7 +611,7 @@ GanvCanvasImpl::remove_edge(GanvEdge* edge)
 
 GanvEdge*
 GanvCanvasImpl::get_edge_between(const GanvNode* tail,
-                                 const GanvNode* head)
+                                 const GanvNode* head) const
 {
 	GanvEdgeKey key;
 	make_edge_search_key(&key, tail, head);
@@ -622,7 +626,7 @@ GanvCanvasImpl::get_edge_between(const GanvNode* tail,
  */
 bool
 GanvCanvasImpl::are_connected(const GanvNode* tail,
-                              const GanvNode* head)
+                              const GanvNode* head) const
 {
 	return get_edge_between(tail, head) != NULL;
 }
@@ -1069,6 +1073,7 @@ GanvCanvasImpl::connect_drag_handler(GdkEvent* event)
 bool
 GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 {
+	static bool   port_pressed        = true;
 	static bool   port_dragging       = false;
 	static bool   control_dragging    = false;
 	static double control_start_x     = 0;
@@ -1087,19 +1092,27 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 						ganv_port_set_control_value(port, 1.0);
 					}
 				} else {
-					control_dragging    = true;
+					control_dragging    = port_pressed = true;
 					control_start_x     = event->button.x_root;
 					control_start_y     = event->button.y_root;
 					control_start_value = ganv_port_get_control_value(port);
+					ganv_item_grab(GANV_ITEM(port),
+					               GDK_POINTER_MOTION_MASK|GDK_BUTTON_RELEASE_MASK,
+					               NULL, event->button.time);
 				}
-				return true;
 			} else if (!port->impl->is_input) {
-				port_dragging = true;
-				return true;
-			} else if (_last_selected_port && _last_selected_port != port) {
-				ports_joined(_last_selected_port, port);
-				return true;
+				port_dragging = port_pressed = true;
+				ganv_item_grab(GANV_ITEM(port),
+				               GDK_BUTTON_RELEASE_MASK|GDK_POINTER_MOTION_MASK|
+				               GDK_ENTER_NOTIFY_MASK|GDK_LEAVE_NOTIFY_MASK,
+				               NULL, event->button.time);
+			} else {
+				port_pressed = true;
+				ganv_item_grab(GANV_ITEM(port),
+				               GDK_BUTTON_RELEASE_MASK,
+				               NULL, event->button.time);
 			}
+			return true;
 		}
 		break;
 
@@ -1143,6 +1156,10 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 		break;
 
 	case GDK_BUTTON_RELEASE:
+		if (port_pressed) {
+			ganv_item_ungrab(GANV_ITEM(port), event->button.time);
+		}
+
 		if (port_dragging) {
 			if (_connect_port) { // dragging
 				ports_joined(port, _connect_port);
@@ -1157,12 +1174,14 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 				}
 			}
 			port_dragging = false;
-			return true;
 		} else if (control_dragging) {
 			control_dragging = false;
-			return true;
+		} else if (event->button.state & (GDK_SHIFT_MASK|GDK_CONTROL_MASK)) {
+			select_port_toggle(port, event->button.state);
+		} else {
+			selection_joined_with(port);
 		}
-		break;
+		return true;
 
 	case GDK_ENTER_NOTIFY:
 		gboolean selected;
@@ -1177,6 +1196,7 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 			_drag_state = GanvCanvasImpl::EDGE;
 			_connect_port = port;
 			port_dragging = false;
+			ganv_item_ungrab(GANV_ITEM(port), event->crossing.time);
 			ganv_item_grab(
 				GANV_ITEM(root()),
 				GDK_BUTTON_PRESS_MASK|GDK_POINTER_MOTION_MASK|GDK_BUTTON_RELEASE_MASK,
@@ -1267,8 +1287,17 @@ GanvCanvasImpl::move_contents_to_internal(double x, double y, double min_x, doub
 }
 
 void
-GanvCanvasImpl::for_each_edge_from(const GanvNode*  tail,
-                                   GanvEdgeFunction f)
+GanvCanvasImpl::for_each_node(GanvNodeFunc f,
+                              void*        data)
+{
+	FOREACH_ITEM(_items, i) {
+		f(*i, data);
+	}
+}
+
+void
+GanvCanvasImpl::for_each_edge_from(const GanvNode* tail,
+                                   GanvEdgeFunc    f)
 {
 	for (GanvCanvasImpl::Edges::const_iterator i = first_edge_from(tail);
 	     i != _edges.end() && (*i)->impl->tail == tail;) {
@@ -1280,8 +1309,8 @@ GanvCanvasImpl::for_each_edge_from(const GanvNode*  tail,
 }
 
 void
-GanvCanvasImpl::for_each_edge_to(const GanvNode*  head,
-                                 GanvEdgeFunction f)
+GanvCanvasImpl::for_each_edge_to(const GanvNode* head,
+                                 GanvEdgeFunc    f)
 {
 	for (GanvCanvasImpl::Edges::const_iterator i = first_edge_to(head);
 	     i != _dst_edges.end() && (*i)->impl->head == head;) {
@@ -1293,8 +1322,8 @@ GanvCanvasImpl::for_each_edge_to(const GanvNode*  head,
 }
 
 void
-GanvCanvasImpl::for_each_edge_on(const GanvNode*  node,
-                                 GanvEdgeFunction f)
+GanvCanvasImpl::for_each_edge_on(const GanvNode* node,
+                                 GanvEdgeFunc    f)
 {
 	for_each_edge_from(node, f);
 	for_each_edge_to(node, f);
@@ -1316,16 +1345,16 @@ GanvCanvasImpl::clear_selection()
 {
 	unselect_ports();
 
-	FOREACH_ITEM(_selected_items, i) {
+	Items items(_selected_items);
+	_selected_items.clear();
+	FOREACH_ITEM(items, i) {
 		ganv_item_set(GANV_ITEM(*i), "selected", FALSE, NULL);
 	}
 
-	FOREACH_SELECTED_EDGE(_selected_edges, c) {
+	SelectedEdges edges(_selected_edges);
+	FOREACH_SELECTED_EDGE(edges, c) {
 		ganv_item_set(GANV_ITEM(*c), "selected", FALSE, NULL);
 	}
-
-	_selected_items.clear();
-	_selected_edges.clear();
 }
 
 void
@@ -1336,6 +1365,27 @@ GanvCanvasImpl::resize(double width, double height)
 		_gcanvas->height = height;
 		ganv_canvas_base_set_scroll_region(GANV_CANVAS_BASE(_gcanvas),
 		                               0.0, 0.0, width, height);
+	}
+}
+
+void
+GanvCanvasImpl::set_zoom_and_font_size(double zoom, double points)
+{
+	points = std::max(points, 1.0);
+	zoom   = std::max(zoom, 0.01);
+
+	if (zoom == _zoom && points == _font_size)
+		return;
+
+	if (zoom != _zoom) {
+		_zoom = zoom;
+		ganv_canvas_base_set_pixels_per_unit(GANV_CANVAS_BASE(_gcanvas), zoom);
+	}
+
+	_font_size = points;
+
+	FOREACH_ITEM(_items, i) {
+		ganv_node_redraw_text(*i);
 	}
 }
 
@@ -1386,137 +1436,6 @@ Canvas::~Canvas()
 }
 
 void
-Canvas::set_zoom(double pix_per_unit)
-{
-	set_zoom_and_font_size(pix_per_unit, impl()->_font_size);
-}
-
-void
-Canvas::set_font_size(double points)
-{
-	set_zoom_and_font_size(impl()->_zoom, points);
-}
-
-void
-Canvas::set_zoom_and_font_size(double zoom, double points)
-{
-	points = std::max(points, 1.0);
-	zoom   = std::max(zoom, 0.01);
-
-	if (zoom == impl()->_zoom && points == impl()->_font_size)
-		return;
-
-	if (zoom != impl()->_zoom) {
-		impl()->_zoom = zoom;
-		ganv_canvas_base_set_pixels_per_unit(GANV_CANVAS_BASE(impl()->_gcanvas), zoom);
-	}
-
-	impl()->_font_size = points;
-
-#if 0
-	FOREACH_ITEM(impl()->_items, i) {
-		(*i)->redraw_text();
-	}
-#endif
-}
-
-void
-Canvas::zoom_full()
-{
-#if 0
-	if (impl()->_items.empty())
-		return;
-
-	int win_width, win_height;
-	Glib::RefPtr<Gdk::Window> win = GANV_CANVAS_BASE(impl()->_gcanvas)->get_window();
-	win->get_size(win_width, win_height);
-
-	// Box containing all canvas items
-	double left   = DBL_MAX;
-	double right  = DBL_MIN;
-	double top    = DBL_MIN;
-	double bottom = DBL_MAX;
-
-	FOREACH_ITEM(impl()->_items, i) {
-		if ((*i)->get_x() < left)
-			left = (*i)->get_x();
-		if ((*i)->get_x() + (*i)->width() > right)
-			right = (*i)->get_x() + (*i)->width();
-		if ((*i)->get_y() < bottom)
-			bottom = (*i)->get_y();
-		if ((*i)->get_y() + (*i)->height() > top)
-			top = (*i)->get_y() + (*i)->height();
-	}
-
-	static const double pad = 8.0;
-
-	const double new_zoom = std::min(
-		((double)win_width / (double)(right - left + pad*2.0)),
-		((double)win_height / (double)(top - bottom + pad*2.0)));
-
-	set_zoom(new_zoom);
-
-	int scroll_x, scroll_y;
-	GANV_CANVAS_BASE(impl()->_gcanvas)->w2c(lrintf(left - pad), lrintf(bottom - pad), scroll_x, scroll_y);
-
-	GANV_CANVAS_BASE(impl()->_gcanvas)->scroll_to(scroll_x, scroll_y);
-#endif
-}
-
-void
-Canvas::clear_selection()
-{
-	impl()->clear_selection();
-}
-
-double
-Canvas::get_zoom()
-{
-	return impl()->_zoom;
-}
-
-void
-Canvas::select_all()
-{
-	clear_selection();
-	FOREACH_ITEM(impl()->_items, m) {
-		impl()->select_item(*m);
-	}
-}
-
-void
-Canvas::destroy()
-{
-	impl()->_selected_items.clear();
-	impl()->_selected_edges.clear();
-
-	Items items = impl()->_items; // copy
-	FOREACH_ITEM(items, i) {
-		gtk_object_destroy(GTK_OBJECT(*i));
-	}
-	impl()->_items.clear();
-
-	GanvCanvasImpl::Edges edges = impl()->_edges; // copy
-	FOREACH_EDGE(edges, i) {
-		gtk_object_destroy(GTK_OBJECT(*i));
-	}
-	impl()->_edges.clear();
-
-	impl()->_selected_ports.clear();
-	impl()->_connect_port = NULL;
-}
-
-void
-Canvas::set_default_placement(Node* i)
-{
-	// Simple cascade.  This will get more clever in the future.
-	double x = ((get_width() / 2.0) + (impl()->_items.size() * 25));
-	double y = ((get_height() / 2.0) + (impl()->_items.size() * 25));
-
-	i->move_to(x, y);
-}
-
-void
 Canvas::remove_edge(Node* item1, Node* item2)
 {
 	Edge* edge = get_edge(item1, item2);
@@ -1525,140 +1444,19 @@ Canvas::remove_edge(Node* item1, Node* item2)
 	}
 }
 
-/** Get the edge between two items.
- *
- * Note that edges are directed.
- * This will only return a edge from @a tail to @a head.
- */
 Edge*
 Canvas::get_edge(Node* tail, Node* head) const
 {
-	FOREACH_EDGE(impl()->_edges, i) {
-		const GanvNode* const t = (*i)->impl->tail;
-		const GanvNode* const h = (*i)->impl->head;
-
-		if (t == tail->gobj() && h == head->gobj())
-			return Glib::wrap(*i);
-	}
-
-	return NULL;
-}
-
-void
-Canvas::render_to_dot(const string& dot_output_filename)
-{
-#ifdef HAVE_AGRAPH
-	GVNodes nodes = impl()->layout_dot(false, dot_output_filename);
-	nodes.cleanup();
-#endif
-}
-
-void
-Canvas::arrange(bool use_length_hints)
-{
-#ifdef HAVE_AGRAPH
-	GVNodes nodes = impl()->layout_dot(use_length_hints, "");
-
-	double least_x=HUGE_VAL, least_y=HUGE_VAL, most_x=0, most_y=0;
-
-	// Set numeric locale to POSIX for reading graphviz output with strtod
-	char* locale = strdup(setlocale(LC_NUMERIC, NULL));
-	setlocale(LC_NUMERIC, "POSIX");
-
-	// Arrange to graphviz coordinates
-	for (GVNodes::iterator i = nodes.begin(); i != nodes.end(); ++i) {
-		if (GANV_ITEM(i->first)->parent != GANV_ITEM(root())) {
-			continue;
-		}
-		const string pos   = agget(i->second, (char*)"pos");
-		const string x_str = pos.substr(0, pos.find(","));
-		const string y_str = pos.substr(pos.find(",") + 1);
-		const double cx    = strtod(x_str.c_str(), NULL) * 1.1;
-		const double cy    = strtod(y_str.c_str(), NULL) * 1.1;
-		const double w     = ganv_box_get_width(GANV_BOX(i->first));
-
-		/* Dot node positions are supposedly node centers, but things only
-		   match up if x is interpreted as center and y as top...
-		*/
-		const double x = cx - (w / 2.0);
-		const double y = -cy;
-
-		ganv_node_move_to(i->first, x, y);
-
-		least_x = std::min(least_x, x);
-		least_y = std::min(least_y, y);
-		most_x  = std::max(most_x, x);
-		most_y  = std::max(most_y, y);
-	}
-
-	// Reset numeric locale to original value
-	setlocale(LC_NUMERIC, locale);
-	free(locale);
-
-	const double graph_width  = most_x - least_x;
-	const double graph_height = most_y - least_y;
-
-	//cerr << "CWH: " << _width << ", " << _height << endl;
-	//cerr << "GWH: " << graph_width << ", " << graph_height << endl;
-
-	const double old_width  = get_width();
-	const double old_height = get_height();
-	const double new_width  = std::max(graph_width + 10.0, old_width);
-	const double new_height = std::max(graph_height + 10.0, old_height);
-	if (new_width != old_width || new_height != old_height) {
-		resize(new_width, new_height);
-	}
-	nodes.cleanup();
-
-	static const double border_width = impl()->_font_size;
-	impl()->move_contents_to_internal(border_width, border_width, least_x, least_y);
-	ganv_canvas_base_scroll_to(GANV_CANVAS_BASE(impl()->_gcanvas), 0, 0);
-
-	FOREACH_ITEM(impl()->_items, i) {
-		double x, y;
-		g_object_get(*i, "x", &x, "y", &y, NULL);
-		g_signal_emit(*i, signal_moved, 0, x, y, NULL);
-	}
-#endif
-}
-
-void
-Canvas::move_contents_to(double x, double y)
-{
-	double min_x=HUGE_VAL, min_y=HUGE_VAL;
-	FOREACH_ITEM(impl()->_items, i) {
-		double x, y;
-		g_object_get(*i, "x", &x, "y", &y, NULL);
-		min_x = std::min(min_x, x);
-		min_y = std::min(min_y, y);
-	}
-	impl()->move_contents_to_internal(x, y, min_x, min_y);
-}
-
-void
-Canvas::resize(double width, double height)
-{
-	impl()->resize(width, height);
-}
-
-void
-Canvas::for_each_node(NodeFunction f, void* data)
-{
-	FOREACH_ITEM(impl()->_items, i) {
-		f(*i, data);
+	GanvEdge* e = impl()->get_edge_between(tail->gobj(), head->gobj());
+	if (e) {
+		return Glib::wrap(e);
+	} else {
+		return NULL;
 	}
 }
 
 void
-Canvas::for_each_selected_node(NodeFunction f, void* data)
-{
-	FOREACH_ITEM(impl()->_selected_items, i) {
-		f(*i, data);
-	}
-}
-
-void
-Canvas::for_each_edge(EdgePtrFunction f, void* data)
+Canvas::for_each_edge(EdgePtrFunc f, void* data)
 {
 	FOREACH_EDGE(impl()->_edges, i) {
 		f((*i), data);
@@ -1666,7 +1464,7 @@ Canvas::for_each_edge(EdgePtrFunction f, void* data)
 }
 
 void
-Canvas::for_each_selected_edge(EdgePtrFunction f, void* data)
+Canvas::for_each_selected_edge(EdgePtrFunc f, void* data)
 {
 	FOREACH_EDGE(impl()->_selected_edges, i) {
 		f((*i), data);
@@ -1703,12 +1501,6 @@ Canvas::wrapper_key()
 	return impl()->_wrapper_key;
 }
 
-GdkCursor*
-Canvas::move_cursor()
-{
-	return impl()->_move_cursor;
-}
-
 GanvCanvas*
 Canvas::gobj()
 {
@@ -1741,6 +1533,7 @@ enum {
 	PROP_WIDTH,
 	PROP_HEIGHT,
 	PROP_DIRECTION,
+	PROP_FONT_SIZE,
 	PROP_LOCKED
 };
 
@@ -1770,14 +1563,15 @@ ganv_canvas_set_property(GObject*      object,
 	case PROP_HEIGHT:
 		ganv_canvas_resize(canvas, canvas->width, g_value_get_double(value));
 		break;
-	case PROP_LOCKED: {
-		const gboolean tmp = g_value_get_boolean(value);
-		if (canvas->locked != tmp) {
-			// TODO: change background color
-			canvas->locked = tmp;
-		}
+	case PROP_DIRECTION:
+		ganv_canvas_set_direction(canvas, (GanvDirection)g_value_get_enum(value));
 		break;
-	}
+	case PROP_FONT_SIZE:
+		ganv_canvas_set_font_size(canvas, g_value_get_double(value));
+		break;
+	case PROP_LOCKED:
+		canvas->locked = g_value_get_boolean(value);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
 		break;
@@ -1852,6 +1646,15 @@ ganv_canvas_class_init(GanvCanvasClass* klass)
 			(GParamFlags)G_PARAM_READWRITE));
 
 	g_object_class_install_property(
+		gobject_class, PROP_FONT_SIZE, g_param_spec_double(
+			"font-size",
+			_("Font size"),
+			_("The default font size for the canvas"),
+			0.0, G_MAXDOUBLE,
+			12.0,
+			(GParamFlags)G_PARAM_READWRITE));
+
+	g_object_class_install_property(
 		gobject_class, PROP_LOCKED, g_param_spec_boolean(
 			"locked",
 			_("Locked"),
@@ -1917,13 +1720,89 @@ ganv_canvas_get_default_font_size(const GanvCanvas* canvas)
 double
 ganv_canvas_get_font_size(const GanvCanvas* canvas)
 {
-	return ganv_canvas_get_default_font_size(canvas);
+	return canvas->impl->_font_size;
+}
+
+void
+ganv_canvas_set_zoom(GanvCanvas* canvas, double zoom)
+{
+	canvas->impl->set_zoom_and_font_size(zoom, canvas->impl->_font_size);
 }
 
 void
 ganv_canvas_set_font_size(GanvCanvas* canvas, double points)
 {
-	g_object_set(canvas, "font-size", points, NULL);
+	canvas->impl->set_zoom_and_font_size(canvas->impl->_zoom, points);
+}
+
+void
+ganv_canvas_set_scale(GanvCanvas* canvas, double zoom, double points)
+{
+	canvas->impl->set_zoom_and_font_size(zoom, points);
+}
+
+void
+ganv_canvas_zoom_full(GanvCanvas* canvas)
+{
+	if (canvas->impl->_items.empty())
+		return;
+
+	int win_width, win_height;
+	GdkWindow* win = gtk_widget_get_window(
+		GTK_WIDGET(GANV_CANVAS_BASE(canvas->impl->_gcanvas)));
+	gdk_window_get_size(win, &win_width, &win_height);
+
+	// Box containing all canvas items
+	double left   = DBL_MAX;
+	double right  = DBL_MIN;
+	double top    = DBL_MIN;
+	double bottom = DBL_MAX;
+
+	FOREACH_ITEM(canvas->impl->_items, i) {
+		double x, y, w, h;
+		g_object_get(G_OBJECT(*i), "x", &x, "y", &y, "w", &w, "h", &h, NULL);
+		if (x < left)
+			left = x;
+		if (x + w > right)
+			right = x + w;
+		if (y < bottom)
+			bottom = y;
+		if (y + h > top)
+			top = y + h;
+	}
+
+	static const double pad = 8.0;
+
+	const double new_zoom = std::min(
+		((double)win_width / (double)(right - left + pad*2.0)),
+		((double)win_height / (double)(top - bottom + pad*2.0)));
+
+	ganv_canvas_set_zoom(canvas, new_zoom);
+
+	int scroll_x, scroll_y;
+	ganv_canvas_base_w2c(GANV_CANVAS_BASE(canvas->impl->_gcanvas),
+	                     lrintf(left - pad), lrintf(bottom - pad),
+	                     &scroll_x, &scroll_y);
+
+	ganv_canvas_base_scroll_to(GANV_CANVAS_BASE(canvas->impl->_gcanvas),
+	                           scroll_x, scroll_y);
+}
+
+static void
+set_node_direction(GanvNode* node, void* data)
+{
+	if (GANV_IS_MODULE(node)) {
+		ganv_module_set_direction(GANV_MODULE(node), *(GanvDirection*)data);
+	}
+}
+
+void
+ganv_canvas_set_direction(GanvCanvas* canvas, GanvDirection dir)
+{
+	if (canvas->direction != dir) {
+		canvas->direction = dir;
+		ganv_canvas_for_each_node(canvas, set_node_direction, &dir);
+	}
 }
 
 void
@@ -1965,6 +1844,14 @@ ganv_canvas_add_node(GanvCanvas* canvas,
                      GanvNode*   node)
 {
 	canvas->impl->add_item(node);
+}
+
+GanvEdge*
+ganv_canvas_get_edge(GanvCanvas* canvas,
+                     GanvNode*   tail,
+                     GanvNode*   head)
+{
+	return canvas->impl->get_edge_between(tail, head);
 }
 
 void
@@ -2020,25 +1907,43 @@ ganv_canvas_unselect_edge(GanvCanvas* canvas,
 }
 
 void
-ganv_canvas_for_each_edge_from(GanvCanvas*      canvas,
-                               const GanvNode*  tail,
-                               GanvEdgeFunction f)
+ganv_canvas_for_each_node(GanvCanvas*  canvas,
+                          GanvNodeFunc f,
+                          void*        data)
+{
+	canvas->impl->for_each_node(f, data);
+}
+
+void
+ganv_canvas_for_each_selected_node(GanvCanvas*  canvas,
+                                   GanvNodeFunc f,
+                                   void*        data)
+{
+	FOREACH_ITEM(canvas->impl->_selected_items, i) {
+		f(*i, data);
+	}
+}
+
+void
+ganv_canvas_for_each_edge_from(GanvCanvas*     canvas,
+                               const GanvNode* tail,
+                               GanvEdgeFunc    f)
 {
 	canvas->impl->for_each_edge_from(tail, f);
 }
 
 void
-ganv_canvas_for_each_edge_to(GanvCanvas*      canvas,
-                             const GanvNode*  head,
-                             GanvEdgeFunction f)
+ganv_canvas_for_each_edge_to(GanvCanvas*     canvas,
+                             const GanvNode* head,
+                             GanvEdgeFunc    f)
 {
 	canvas->impl->for_each_edge_to(head, f);
 }
 
 void
-ganv_canvas_for_each_edge_on(GanvCanvas*      canvas,
-                             const GanvNode*  node,
-                             GanvEdgeFunction f)
+ganv_canvas_for_each_edge_on(GanvCanvas*     canvas,
+                             const GanvNode* node,
+                             GanvEdgeFunc    f)
 {
 	canvas->impl->for_each_edge_on(node, f);
 }
@@ -2055,6 +1960,138 @@ ganv_canvas_port_event(GanvCanvas* canvas,
                        GdkEvent*   event)
 {
 	return canvas->impl->port_event(event, port);
+}
+
+void
+ganv_canvas_destroy(GanvCanvas* canvas)
+{
+	canvas->impl->_selected_items.clear();
+	canvas->impl->_selected_edges.clear();
+
+	Items items = canvas->impl->_items; // copy
+	FOREACH_ITEM(items, i) {
+		gtk_object_destroy(GTK_OBJECT(*i));
+	}
+	canvas->impl->_items.clear();
+
+	GanvCanvasImpl::Edges edges = canvas->impl->_edges; // copy
+	FOREACH_EDGE(edges, i) {
+		gtk_object_destroy(GTK_OBJECT(*i));
+	}
+	canvas->impl->_edges.clear();
+
+	canvas->impl->_selected_ports.clear();
+	canvas->impl->_connect_port = NULL;
+}
+
+void
+ganv_canvas_select_all(GanvCanvas* canvas)
+{
+	ganv_canvas_clear_selection(canvas);
+	FOREACH_ITEM(canvas->impl->_items, m) {
+		canvas->impl->select_item(*m);
+	}
+}
+
+double
+ganv_canvas_get_zoom(GanvCanvas* canvas)
+{
+	return canvas->impl->_zoom;
+}
+
+void
+ganv_canvas_move_contents_to(GanvCanvas* canvas, double x, double y)
+{
+	double min_x=HUGE_VAL, min_y=HUGE_VAL;
+	FOREACH_ITEM(canvas->impl->_items, i) {
+		double x, y;
+		g_object_get(*i, "x", &x, "y", &y, NULL);
+		min_x = std::min(min_x, x);
+		min_y = std::min(min_y, y);
+	}
+	canvas->impl->move_contents_to_internal(x, y, min_x, min_y);
+}
+
+void
+ganv_canvas_arrange(GanvCanvas* canvas)
+{
+#ifdef HAVE_AGRAPH
+	GVNodes nodes = canvas->impl->layout_dot("");
+
+	double least_x=HUGE_VAL, least_y=HUGE_VAL, most_x=0, most_y=0;
+
+	// Set numeric locale to POSIX for reading graphviz output with strtod
+	char* locale = strdup(setlocale(LC_NUMERIC, NULL));
+	setlocale(LC_NUMERIC, "POSIX");
+
+	// Arrange to graphviz coordinates
+	for (GVNodes::iterator i = nodes.begin(); i != nodes.end(); ++i) {
+		if (GANV_ITEM(i->first)->parent != GANV_ITEM(ganv_canvas_get_root(canvas))) {
+			continue;
+		}
+		const string pos   = agget(i->second, (char*)"pos");
+		const string x_str = pos.substr(0, pos.find(","));
+		const string y_str = pos.substr(pos.find(",") + 1);
+		const double cx    = lrint(strtod(x_str.c_str(), NULL) * 1.2);
+		const double cy    = lrint(strtod(y_str.c_str(), NULL) * 1.2);
+		const double w     = ganv_box_get_width(GANV_BOX(i->first));
+
+		/* Dot node positions are supposedly node centers, but things only
+		   match up if x is interpreted as center and y as top...
+		*/
+		const double x = cx - (w / 2.0);
+		const double y = -cy;
+
+		ganv_node_move_to(i->first, x, y);
+
+		least_x = std::min(least_x, x);
+		least_y = std::min(least_y, y);
+		most_x  = std::max(most_x, x);
+		most_y  = std::max(most_y, y);
+	}
+
+	// Reset numeric locale to original value
+	setlocale(LC_NUMERIC, locale);
+	free(locale);
+
+	const double graph_width  = most_x - least_x;
+	const double graph_height = most_y - least_y;
+
+	//cerr << "CWH: " << _width << ", " << _height << endl;
+	//cerr << "GWH: " << graph_width << ", " << graph_height << endl;
+
+	double old_width, old_height;
+	g_object_get(G_OBJECT(canvas),
+	             "width", &old_width,
+	             "height", &old_height,
+	             NULL);
+
+	const double new_width  = std::max(graph_width + 10.0, old_width);
+	const double new_height = std::max(graph_height + 10.0, old_height);
+	if (new_width != old_width || new_height != old_height) {
+		ganv_canvas_resize(canvas, new_width, new_height);
+	}
+	nodes.cleanup();
+
+	static const double border_width = canvas->impl->_font_size;
+	canvas->impl->move_contents_to_internal(border_width, border_width, least_x, least_y);
+	ganv_canvas_base_scroll_to(GANV_CANVAS_BASE(canvas->impl->_gcanvas), 0, 0);
+
+	FOREACH_ITEM(canvas->impl->_items, i) {
+		double x, y;
+		g_object_get(*i, "x", &x, "y", &y, NULL);
+		g_signal_emit(*i, signal_moved, 0, x, y, NULL);
+	}
+#endif
+}
+
+void
+ganv_canvas_export_dot(GanvCanvas* canvas, const char* filename)
+{
+#ifdef HAVE_AGRAPH
+	GVNodes nodes = canvas->impl->layout_dot(filename);
+	nodes.cleanup();
+#endif
 }
 
 } // extern "C"

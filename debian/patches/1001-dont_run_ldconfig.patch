@@ -6,9 +6,9 @@ Forwarded: not-needed
  wscript |    1 -
  1 file changed, 1 deletion(-)
 
---- ganv-0~svn4103~dfsg0.orig/wscript
-+++ ganv-0~svn4103~dfsg0/wscript
-@@ -177,7 +177,6 @@ def build(bld):
+--- ganv.orig/wscript
++++ ganv/wscript
+@@ -180,7 +180,6 @@ def build(bld):
              install_path = '${LIBDIR}/girepository-1.0',
              rule         = 'g-ir-compiler ${SRC} -o ${TGT}')
  

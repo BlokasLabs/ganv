@@ -24,15 +24,15 @@ Depends:
  ${misc:Depends},
  ${shlibs:Depends}
 Description: canvas widget for graph-based interfaces
- Ganv is an interactive Gtkmm canvas widget for graph-based interfaces
- (patchers, modular synthesizers, finite state automata, interactive graphs,
- etc).
+ Ganv is an interactive Gtk canvas widget for graph-based interfaces
+ (patchers, modular synthesizers, finite state automata, interactive
+ graphs, etc).
  .
- Ganv provides classes for "Modules" (boxes with "Ports"), Circles, and
- Edges (lines that connect either Ports or Circles).  The user can rearrange
- items, or Ganv can automatically arrange items using GraphViz.  Edges can
- be made by the user one at a time with the mouse, or in groups using the mouse
- and keyboard.
+ Ganv provides classes for "Modules" (boxes with "Ports"), Circles,
+ and Edges (lines that connect either Ports or Circles).  The user
+ can rearrange items, or Ganv can automatically arrange items using
+ GraphViz. Edges can be made by the user one at a time with the mouse,
+ or in groups using the mouse and keyboard.
  .
  This package provides the shared library.
 
@@ -49,9 +49,9 @@ Depends:
  ${misc:Depends},
  ${shlibs:Depends}
 Description: canvas widget for graph-based interfaces (development files)
- Ganv is an interactive Gtkmm canvas widget for graph-based interfaces
- (patchers, modular synthesizers, finite state automata, interactive graphs,
- etc).
+ Ganv is an interactive Gtk canvas widget for graph-based interfaces
+ (patchers, modular synthesizers, finite state automata, interactive
+ graphs, etc).
  .
  This package provides the development files for the Ganv library.
 
@@ -63,8 +63,8 @@ Depends:
  ${misc:Depends},
  ${shlibs:Depends}
 Description: GObject Introspection data for Ganv
- Ganv is an interactive Gtkmm canvas widget for graph-based interfaces
- (patchers, modular synthesizers, finite state automata, interactive graphs,
- etc).
+ Ganv is an interactive Gtk canvas widget for graph-based interfaces
+ (patchers, modular synthesizers, finite state automata, interactive
+ graphs, etc).
  .
  This package provides the introspection data for the Ganv library.

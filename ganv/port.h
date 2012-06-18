@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -47,6 +47,10 @@ GanvPort*
 ganv_port_new(GanvModule* module,
               gboolean    is_input,
               const char* first_prop_name, ...);
+
+void
+ganv_port_set_direction(GanvPort*     port,
+                        GanvDirection direction);
 
 void
 ganv_port_show_control(GanvPort* port);

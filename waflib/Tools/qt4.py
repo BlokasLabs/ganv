@@ -76,12 +76,21 @@ class qxx(cxx.cxx):
 					h_node=x.find_node(base2+e)
 					if h_node:
 						break
-				else:
-					continue
-				break
+				if h_node:
+					m_node=h_node.change_ext('.moc')
+					break
 			else:
+				for k in EXT_QT4:
+					if base2.endswith(k):
+						for x in[node.parent]+self.generator.includes_nodes:
+							h_node=x.find_node(base2)
+							if h_node:
+								break
+					if h_node:
+						m_node=h_node.change_ext(k+'.moc')
+						break
+			if not h_node:
 				raise Errors.WafError('no header found for %r which is a moc file'%d)
-			m_node=h_node.change_ext('.moc')
 			bld.node_deps[(self.inputs[0].parent.abspath(),m_node.name)]=h_node
 			task=Task.classes['moc'](env=self.env,generator=self.generator)
 			task.set_inputs(h_node)
@@ -312,7 +321,7 @@ def find_qt4_libraries(self):
 	except self.errors.ConfigurationError:
 		for i in self.qt4_vars:
 			uselib=i.upper()
-			if Utils.unversioned_sys_platform=="darwin":
+			if Utils.unversioned_sys_platform()=="darwin":
 				frameworkName=i+".framework"
 				qtDynamicLib=os.path.join(qtlibs,frameworkName,i)
 				if os.path.exists(qtDynamicLib):

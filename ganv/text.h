@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -32,8 +32,8 @@ typedef struct _GanvTextClass GanvTextClass;
 typedef struct _GanvTextImpl  GanvTextImpl;
 
 struct _GanvText {
-	GanvItem item;
-	GanvTextImpl*   impl;
+	GanvItem      item;
+	GanvTextImpl* impl;
 };
 
 struct _GanvTextClass {
@@ -41,6 +41,8 @@ struct _GanvTextClass {
 };
 
 GType ganv_text_get_type(void);
+
+void ganv_text_layout(GanvText* text);
 
 G_END_DECLS
 

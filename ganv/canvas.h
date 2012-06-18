@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -63,6 +63,10 @@ GType ganv_canvas_get_type(void);
 
 GanvCanvas* ganv_canvas_new(double width, double height);
 
+/**
+ * ganv_canvas_resize:
+ * Resize the canvas to the given dimensions.
+ */
 void
 ganv_canvas_resize(GanvCanvas* canvas, double width, double height);
 
@@ -77,6 +81,16 @@ void
 ganv_canvas_add_node(GanvCanvas* canvas,
                      GanvNode*   node);
 
+/**
+ * ganv_canvas_get_edge:
+ * Get the edge between two nodes, or NULL if none exists.
+ * Return value: (transfer none): The root group of @canvas.
+ */
+GanvEdge*
+ganv_canvas_get_edge(GanvCanvas* canvas,
+                     GanvNode*   tail,
+                     GanvNode*   head);
+
 void
 ganv_canvas_disconnect_edge(GanvCanvas* canvas,
                             GanvEdge*   edge);
@@ -90,17 +104,55 @@ ganv_canvas_remove_edge_between(GanvCanvas* canvas,
 double
 ganv_canvas_get_default_font_size(const GanvCanvas* canvas);
 
-/** Get the current font size in points. */
-double
-ganv_canvas_get_font_size(const GanvCanvas* canvas);
-
 void
-ganv_canvas_set_font_size(GanvCanvas* canvas, double points);
+ganv_canvas_set_direction(GanvCanvas* canvas, GanvDirection dir);
 
 void
 ganv_canvas_clear_selection(GanvCanvas* canvas);
 
-typedef void (*GanvEdgeFunction)(GanvEdge* edge);
+void
+ganv_canvas_arrange(GanvCanvas* canvas);
+
+/** Write a Graphviz DOT description of the canvas to @c filename. */
+void
+ganv_canvas_export_dot(GanvCanvas* canvas, const char* filename);
+
+typedef void (*GanvNodeFunc)(GanvNode* node, void* data);
+
+typedef void (*GanvEdgeFunc)(GanvEdge* edge);
+
+/**
+ * ganv_canvas_for_each_node:
+ * @canvas: The canvas.
+ * @f: (scope call): A function to call on every node on @canvas.
+ * @data: Data to pass to @f.
+ */
+void
+ganv_canvas_for_each_node(GanvCanvas*  canvas,
+                          GanvNodeFunc f,
+                          void*        data);
+
+/**
+ * ganv_canvas_for_each_selected_node:
+ * @canvas: The canvas.
+ * @f: (scope call): A function to call on every selected node on @canvas.
+ * @data: Data to pass to @f.
+ */
+void
+ganv_canvas_for_each_selected_node(GanvCanvas*  canvas,
+                                   GanvNodeFunc f,
+                                   void*        data);
+
+/**
+ * ganv_canvas_for_each_edge:
+ * @canvas: The canvas.
+ * @f: (scope call): A function to call on every edge on @canvas.
+ * @data: Data to pass to @f.
+ */
+void
+ganv_canvas_for_each_edge(GanvCanvas*  canvas,
+                          GanvEdgeFunc f,
+                          void*        data);
 
 /**
  * ganv_canvas_for_each_edge_from:
@@ -109,9 +161,9 @@ typedef void (*GanvEdgeFunction)(GanvEdge* edge);
  * @f: (scope call): A function to call on every edge leaving @tail.
  */
 void
-ganv_canvas_for_each_edge_from(GanvCanvas*      canvas,
-                               const GanvNode*  tail,
-                               GanvEdgeFunction f);
+ganv_canvas_for_each_edge_from(GanvCanvas*     canvas,
+                               const GanvNode* tail,
+                               GanvEdgeFunc    f);
 
 /**
  * ganv_canvas_for_each_edge_to:
@@ -120,9 +172,9 @@ ganv_canvas_for_each_edge_from(GanvCanvas*      canvas,
  * @f: (scope call): A function to call on every edge entering @head.
  */
 void
-ganv_canvas_for_each_edge_to(GanvCanvas*      canvas,
-                             const GanvNode*  head,
-                             GanvEdgeFunction f);
+ganv_canvas_for_each_edge_to(GanvCanvas*     canvas,
+                             const GanvNode* head,
+                             GanvEdgeFunc    f);
 
 /**
  * ganv_canvas_for_each_edge_on:
@@ -131,9 +183,79 @@ ganv_canvas_for_each_edge_to(GanvCanvas*      canvas,
  * @f: (scope call): A function to call on every edge attached to @node.
  */
 void
-ganv_canvas_for_each_edge_on(GanvCanvas*      canvas,
-                             const GanvNode*  node,
-                             GanvEdgeFunction f);
+ganv_canvas_for_each_edge_on(GanvCanvas*     canvas,
+                             const GanvNode* node,
+                             GanvEdgeFunc    f);
+
+/**
+ * ganv_canvas_destroy:
+ * Remove all items from the canvas.
+ */
+void
+ganv_canvas_destroy(GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_select_all:
+ * Select all items on the canvas.
+ */
+void
+ganv_canvas_select_all(GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_get_zoom:
+ * Return the current zoom factor (pixels per unit).
+ */
+double
+ganv_canvas_get_zoom(GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_set_zoom:
+ * Set the current zoom factor (pixels per unit).
+ */
+void
+ganv_canvas_set_zoom(GanvCanvas* canvas, double zoom);
+
+/**
+ * ganv_canvas_get_font_size:
+ * Get the current font size in points.
+ */
+double
+ganv_canvas_get_font_size(const GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_set_font_size:
+ * Set the current font size in points.
+ */
+void
+ganv_canvas_set_font_size(GanvCanvas* canvas, double points);
+
+/**
+ * ganv_canvas_set_scale:
+ * Set the zoom and font size for the canvas.
+ */
+void
+ganv_canvas_set_scale(GanvCanvas* canvas, double zoom, double points);
+
+/**
+ * ganv_canvas_zoom_full:
+ * Zoom so all canvas contents are visible.
+ */
+void
+ganv_canvas_zoom_full(GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_get_move_cursor:
+ * Return the cursor to use while dragging canvas objects.
+ */
+GdkCursor*
+ganv_canvas_get_move_cursor(const GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_move_contents_to:
+ * Shift all canvas contents so the top-left object is at (x, y).
+ */
+void
+ganv_canvas_move_contents_to(GanvCanvas* canvas, double x, double y);
 
 G_END_DECLS
 

@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -43,8 +43,7 @@ public:
 	       const std::string& name,
 	       double             x                = 0,
 	       double             y                = 0,
-	       bool               show_title       = true,
-	       bool               show_port_labels = true)
+	       bool               show_title       = true)
 		: Box(&canvas, GANV_BOX(
 			      ganv_item_new(
 				      GANV_ITEM(canvas.root()),
@@ -105,22 +104,20 @@ public:
 	const_iterator end()   const { return iterator(const_cast<GanvModule*>(gobj()), num_ports()); }
 	const_iterator back()  const { return iterator(const_cast<GanvModule*>(gobj()), num_ports() - 1); }
 
-	void set_icon(Gdk::Pixbuf* icon) {
-		ganv_module_set_icon(gobj(), icon->gobj());
-	}
-
 	void embed(Gtk::Widget* widget) {
-		ganv_module_embed(gobj(), widget->gobj());
+		if (widget) {
+			ganv_module_embed(gobj(), widget->gobj());
+		} else {
+			ganv_module_embed(gobj(), NULL);
+		}
 	}
 
-	void for_each_port(GanvPortFunction f, void* data) {
-		ganv_module_for_each_port(gobj(), f, data);
-	}
+	METHOD2(ganv_module, for_each_port, GanvPortFunc, f, void*, data);
 
-	guint num_ports() const { return ganv_module_num_ports(gobj()); }
+	METHODRET0(ganv_module, guint, num_ports);
 
 	RW_PROPERTY(gboolean, stacked)
-	RW_PROPERTY(gboolean, show_port_labels)
+
 	METHODRET0(ganv_module, double, get_empty_port_breadth)
 	METHODRET0(ganv_module, double, get_empty_port_depth)
 

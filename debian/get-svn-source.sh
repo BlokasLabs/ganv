@@ -5,7 +5,7 @@ set -e
 BASE_REL=$(dpkg-parsechangelog 2>/dev/null | sed -ne 's/Version: \([0-9]\)~.*/\1/p')
 OLDDIR=${PWD}
 GOS_DIR=${OLDDIR}/get-orig-source
-SVN_COMMIT='svn log http://svn.drobilla.net/lad/trunk/ganv/ -l 1 | sed -ne "s/r\([0-9]\+\).*/\1/p"'
+SVN_COMMIT='svn log http://svn.drobilla.net/lad/trunk/ganv/ -l 1 | sed -ne "s/^r\([0-9]\+\).*/\1/p"'
 REPACK_SUFFIX=~dfsg0
 
 if [ -z ${BASE_REL} ]; then

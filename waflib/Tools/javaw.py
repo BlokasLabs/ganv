@@ -4,7 +4,7 @@
 
 import sys
 if sys.hexversion < 0x020400f0: from sets import Set as set
-import os,re,tempfile
+import os,re,tempfile,shutil
 from waflib.Configure import conf
 from waflib import TaskGen,Task,Utils,Options,Build,Errors,Node,Logs
 from waflib.TaskGen import feature,before_method,after_method
@@ -215,7 +215,6 @@ def configure(self):
 	v['JARCREATE']='cf'
 	v['JAVACFLAGS']=[]
 def check_java_class(self,classname,with_classpath=None):
-	import shutil
 	javatestdir='.waf-javatest'
 	classpath=javatestdir
 	if self.env['CLASSPATH']:

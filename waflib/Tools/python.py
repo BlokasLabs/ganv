@@ -76,7 +76,8 @@ def install_pyfile(self,node,install_from=None):
 				(a,b,c)=(path,path+x,tsk.get_install_path(destdir=False)+x)
 				argv=self.env['PYTHON']+lst+['-c',INST,a,b,c]
 				info('+ byte compiling %r'%(path+x))
-				ret=Utils.subprocess.Popen(argv).wait()
+				env=self.env.env or None
+				ret=Utils.subprocess.Popen(argv,env=env).wait()
 				if ret:
 					raise Errors.WafError('py%s compilation failed %r'%(x,path))
 def feature_py(self):
@@ -92,7 +93,7 @@ def init_pyext(self):
 		self.uselib.append('PYEXT')
 	self.env['cshlib_PATTERN']=self.env['cxxshlib_PATTERN']=self.env['macbundle_PATTERN']=self.env['pyext_PATTERN']
 def set_bundle(self):
-	if Utils.unversioned_sys_platform=='darwin':
+	if Utils.unversioned_sys_platform()=='darwin':
 		self.mac_bundle=True
 def init_pyembed(self):
 	self.uselib=self.to_list(getattr(self,'uselib',[]))
@@ -264,17 +265,43 @@ def check_python_version(conf,minver=None):
 	if not result:
 		conf.fatal('The python version is too old, expecting %r'%(minver,))
 PYTHON_MODULE_TEMPLATE='''
-import %s
-print(1)
+import %s as current_module
+version = getattr(current_module, '__version__', None)
+if version is not None:
+    print(str(version))
+else:
+    print('unknown version')
 '''
-def check_python_module(conf,module_name):
-	conf.start_msg('Python module %s'%module_name)
+def check_python_module(conf,module_name,condition=''):
+	msg='Python module %s'%module_name
+	if condition:
+		msg='%s (%s)'%(msg,condition)
+	conf.start_msg(msg)
 	try:
-		conf.cmd_and_log(conf.env['PYTHON']+['-c',PYTHON_MODULE_TEMPLATE%module_name])
-	except:
+		ret=conf.cmd_and_log(conf.env['PYTHON']+['-c',PYTHON_MODULE_TEMPLATE%module_name])
+	except Exception:
 		conf.end_msg(False)
 		conf.fatal('Could not find the python module %r'%module_name)
-	conf.end_msg(True)
+	ret=ret.strip()
+	if condition:
+		conf.end_msg(ret)
+		if ret=='unknown version':
+			conf.fatal('Could not check the %s version'%module_name)
+		from distutils.version import LooseVersion
+		def num(*k):
+			if isinstance(k[0],int):
+				return LooseVersion('.'.join([str(x)for x in k]))
+			else:
+				return LooseVersion(k[0])
+		d={'num':num,'ver':LooseVersion(ret)}
+		ev=eval(condition,{},d)
+		if not ev:
+			conf.fatal('The %s version does not satisfy the requirements'%module_name)
+	else:
+		if ret=='unknown version':
+			conf.end_msg(True)
+		else:
+			conf.end_msg(ret)
 def configure(conf):
 	try:
 		conf.find_program('python',var='PYTHON')
