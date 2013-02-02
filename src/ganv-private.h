@@ -47,13 +47,14 @@ struct _GanvBoxImpl {
 /* Circle */
 
 typedef struct {
-	double x, y, radius;
+	double x, y, radius, radius_ems;
 	double width;
 } GanvCircleCoords;
 
 struct _GanvCircleImpl {
 	GanvCircleCoords coords;
 	GanvCircleCoords old_coords;
+	gboolean         fit_label;
 };
 
 /* Edge */
@@ -104,6 +105,7 @@ struct _GanvNodeImpl {
 	double            border_width;
 	guint             fill_color;
 	guint             border_color;
+	guint             layer;
 	gboolean          can_tail;
 	gboolean          can_head;
 	gboolean          selected;
@@ -150,14 +152,6 @@ struct _GanvTextImpl
 /* Canvas */
 
 void
-ganv_canvas_add_node(GanvCanvas* canvas,
-                     GanvNode*   node);
-
-void
-ganv_canvas_remove_node(GanvCanvas* canvas,
-                        GanvNode*   node);
-
-void
 ganv_canvas_move_selected_items(GanvCanvas* canvas,
                                 double      dx,
                                 double      dy);
@@ -189,9 +183,6 @@ void
 ganv_canvas_unselect_edge(GanvCanvas* canvas,
                           GanvEdge*   edge);
 
-GdkCursor*
-ganv_canvas_get_move_cursor(const GanvCanvas* canvas);
-
 gboolean
 ganv_canvas_port_event(GanvCanvas* canvas,
                        GanvPort*   port,
@@ -200,8 +191,11 @@ ganv_canvas_port_event(GanvCanvas* canvas,
 void
 ganv_item_invoke_update(GanvItem* item, int flags);
 
+/* Edge */
+
 void
-ganv_canvas_base_request_update(GanvCanvasBase* canvas);
+ganv_edge_request_redraw(GanvCanvasBase*       canvas,
+                         const GanvEdgeCoords* coords);
 
 #ifdef __cplusplus
 }  /* extern "C" */

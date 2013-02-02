@@ -41,8 +41,8 @@ public:
 		GQuark wrapper_key = g_quark_from_string("ganvmm");
 		if (gobj && gobj->parent) {
 			g_object_set_qdata(G_OBJECT(_gobj), wrapper_key, this);
-			g_signal_connect(G_OBJECT(_gobj),
-			                 "event", G_CALLBACK(on_item_event), this);
+			g_signal_connect(
+				G_OBJECT(_gobj), "event", G_CALLBACK(on_item_event), this);
 		}
 	}
 
@@ -55,7 +55,6 @@ public:
 
 	METHOD0(ganv_item, show);
 	METHOD0(ganv_item, hide);
-	METHOD0(ganv_item, raise_to_top);
 	METHOD2(ganv_item, move, double, dx, double, dy);
 
 	GanvItem* property_parent() const {
@@ -82,7 +81,7 @@ private:
 	              GdkEvent* ev,
 	              void*     item)
 	{
-		return ((Item*)item)->on_event(ev);
+		return ((Item*)item)->signal_event().emit(ev);
 	}
 };
 

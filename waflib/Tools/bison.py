@@ -8,6 +8,7 @@ class bison(Task.Task):
 	color='BLUE'
 	run_str='${BISON} ${BISONFLAGS} ${SRC[0].abspath()} -o ${TGT[0].name}'
 	ext_out=['.h']
+@extension('.y','.yc','.yy')
 def big_bison(self,node):
 	has_h='-d'in self.env['BISONFLAGS']
 	outs=[]
@@ -25,5 +26,3 @@ def big_bison(self,node):
 def configure(conf):
 	conf.find_program('bison',var='BISON')
 	conf.env.BISONFLAGS=['-d']
-
-extension('.y','.yc','.yy')(big_bison)

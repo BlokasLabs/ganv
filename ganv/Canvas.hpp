@@ -55,7 +55,7 @@ public:
 	Canvas(double width, double height);
 	virtual	~Canvas();
 
-	METHOD0(ganv_canvas, destroy);
+	METHOD0(ganv_canvas, clear);
 	METHOD0(ganv_canvas, clear_selection);
 	METHOD0(ganv_canvas, select_all);
 	METHOD0(ganv_canvas, get_zoom);
@@ -72,17 +72,20 @@ public:
 	METHOD2(ganv_canvas, for_each_node, GanvNodeFunc, f, void*, data)
 	METHOD2(ganv_canvas, for_each_selected_node, GanvNodeFunc, f, void*, data)
 
-	METHOD2(ganv_canvas, for_each_edge_from,
+	METHOD3(ganv_canvas, for_each_edge_from,
 	        const GanvNode*, tail,
-	        GanvEdgeFunc, f);
+	        GanvEdgeFunc, f,
+	        void*, data);
 
-	METHOD2(ganv_canvas, for_each_edge_to,
+	METHOD3(ganv_canvas, for_each_edge_to,
 	        const GanvNode*, head,
-	        GanvEdgeFunc, f);
+	        GanvEdgeFunc, f,
+	        void*, data);
 
-	METHOD2(ganv_canvas, for_each_edge_on,
+	METHOD3(ganv_canvas, for_each_edge_on,
 	        const GanvNode*, node,
-	        GanvEdgeFunc, f);
+	        GanvEdgeFunc, f,
+	        void*, data);
 
 	METHOD0(ganv_canvas, get_move_cursor);
 
@@ -99,10 +102,10 @@ public:
 	/** Delete the edge from @c tail to @c head. */
 	void remove_edge(Node* tail, Node* head);
 
-	typedef void (*EdgePtrFunc)(GanvEdge* edge, void* data);
+	void remove_edge(Edge* edge);
 
-	void for_each_edge(EdgePtrFunc f, void* data);
-	void for_each_selected_edge(EdgePtrFunc f, void* data);
+	void for_each_edge(GanvEdgeFunc f, void* data);
+	void for_each_selected_edge(GanvEdgeFunc f, void* data);
 
 	void get_scroll_offsets(int& cx, int& cy) const;
 	void scroll_to(int x, int y);
@@ -124,6 +127,8 @@ private:
 
 	inline       GanvCanvasImpl* impl()       { return _gobj->impl; }
 	inline const GanvCanvasImpl* impl() const { return _gobj->impl; }
+
+	sigc::connection _animate_connection;
 
 	GanvCanvas* const _gobj;
 };

@@ -128,6 +128,10 @@ ganv_node_get_draw_properties(const GanvNode* node,
 
 const char* ganv_node_get_label(const GanvNode* node);
 
+double ganv_node_get_border_width(const GanvNode* node);
+
+double ganv_node_get_dash_length(const GanvNode* node);
+
 /**
  * ganv_node_get_partner:
  * Return value: (transfer none): The partner of @node.
@@ -156,6 +160,9 @@ ganv_node_redraw_text(GanvNode* node);
 
 void
 ganv_node_disconnect(GanvNode* node);
+
+gboolean
+ganv_node_is_selected(GanvNode* node);
 
 G_END_DECLS
 

@@ -5,8 +5,13 @@
 import sys
 from waflib.Tools import ar,d
 from waflib.Configure import conf
+@conf
 def find_gdc(conf):
 	conf.find_program('gdc',var='D')
+	out=conf.cmd_and_log([conf.env.D,'--version'])
+	if out.find("gdc (GCC)")==-1:
+		conf.fatal("detected compiler is not gdc")
+@conf
 def common_flags_gdc(conf):
 	v=conf.env
 	v['DFLAGS']=[]
@@ -29,6 +34,3 @@ def configure(conf):
 	conf.load('d')
 	conf.common_flags_gdc()
 	conf.d_platform_flags()
-
-conf(find_gdc)
-conf(common_flags_gdc)

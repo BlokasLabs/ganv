@@ -5,11 +5,11 @@
 import os,imp,sys
 from waflib import Utils,Errors,Logs
 import waflib.Node
-HEXVERSION=0x1060b00
-WAFVERSION="1.6.11"
+HEXVERSION=0x1070500
+WAFVERSION="1.7.5"
 WAFREVISION="a7e69d6b81b04729804754c4d5214da063779a65"
 ABI=98
-DBFILE='.wafpickle-%d'%ABI
+DBFILE='.wafpickle-%s-%d-%d'%(sys.platform,sys.hexversion,ABI)
 APPNAME='APPNAME'
 VERSION='VERSION'
 TOP='top'
@@ -96,7 +96,7 @@ class Context(ctx):
 	def recurse(self,dirs,name=None,mandatory=True,once=True):
 		try:
 			cache=self.recurse_cache
-		except:
+		except AttributeError:
 			cache=self.recurse_cache={}
 		for d in Utils.to_list(dirs):
 			if not os.path.isabs(d):
@@ -137,22 +137,37 @@ class Context(ctx):
 		kw['shell']=isinstance(cmd,str)
 		Logs.debug('runner: %r'%cmd)
 		Logs.debug('runner_env: kw=%s'%kw)
+		if self.logger:
+			self.logger.info(cmd)
+		if'stdout'not in kw:
+			kw['stdout']=subprocess.PIPE
+		if'stderr'not in kw:
+			kw['stderr']=subprocess.PIPE
 		try:
-			if self.logger:
-				self.logger.info(cmd)
-				kw['stdout']=kw['stderr']=subprocess.PIPE
+			if kw['stdout']or kw['stderr']:
 				p=subprocess.Popen(cmd,**kw)
 				(out,err)=p.communicate()
-				if out:
-					self.logger.debug('out: %s'%out.decode(sys.stdout.encoding or'iso8859-1'))
-				if err:
-					self.logger.error('err: %s'%err.decode(sys.stdout.encoding or'iso8859-1'))
-				return p.returncode
+				ret=p.returncode
 			else:
-				p=subprocess.Popen(cmd,**kw)
-				return p.wait()
-		except OSError:
-			return-1
+				out,err=(None,None)
+				ret=subprocess.Popen(cmd,**kw).wait()
+		except Exception ,e:
+			raise Errors.WafError('Execution failure: %s'%str(e),ex=e)
+		if out:
+			if not isinstance(out,str):
+				out=out.decode(sys.stdout.encoding or'iso8859-1')
+			if self.logger:
+				self.logger.debug('out: %s'%out)
+			else:
+				sys.stdout.write(out)
+		if err:
+			if not isinstance(err,str):
+				err=err.decode(sys.stdout.encoding or'iso8859-1')
+			if self.logger:
+				self.logger.error('err: %s'%err)
+			else:
+				sys.stderr.write(err)
+		return ret
 	def cmd_and_log(self,cmd,**kw):
 		subprocess=Utils.subprocess
 		kw['shell']=isinstance(cmd,str)
@@ -199,7 +214,7 @@ class Context(ctx):
 			self.logger.info('from %s: %s'%(self.path.abspath(),msg))
 		try:
 			msg='%s\n(complete log in %s)'%(msg,self.logger.handlers[0].baseFilename)
-		except:
+		except Exception:
 			pass
 		raise self.errors.ConfigurationError(msg,ex=ex)
 	def to_log(self,msg):
@@ -220,7 +235,7 @@ class Context(ctx):
 			if self.in_msg:
 				self.in_msg+=1
 				return
-		except:
+		except AttributeError:
 			self.in_msg=0
 		self.in_msg+=1
 		try:
@@ -268,9 +283,12 @@ def load_module(path):
 	cache_modules[path]=module
 	return module
 def load_tool(tool,tooldir=None):
-	tool=tool.replace('++','xx')
-	tool=tool.replace('java','javaw')
-	tool=tool.replace('compiler_cc','compiler_c')
+	if tool=='java':
+		tool='javaw'
+	elif tool=='compiler_cc':
+		tool='compiler_c'
+	else:
+		tool=tool.replace('++','xx')
 	if tooldir:
 		assert isinstance(tooldir,list)
 		sys.path=tooldir+sys.path
@@ -286,13 +304,15 @@ def load_tool(tool,tooldir=None):
 		global waf_dir
 		try:
 			os.stat(os.path.join(waf_dir,'waflib','extras',tool+'.py'))
-			d='waflib.extras.%s'%tool
-		except:
+		except OSError:
 			try:
 				os.stat(os.path.join(waf_dir,'waflib','Tools',tool+'.py'))
-				d='waflib.Tools.%s'%tool
-			except:
+			except OSError:
 				d=tool
+			else:
+				d='waflib.Tools.%s'%tool
+		else:
+			d='waflib.extras.%s'%tool
 		__import__(d)
 		ret=sys.modules[d]
 		Context.tools[tool]=ret

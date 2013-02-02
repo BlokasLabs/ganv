@@ -5,9 +5,9 @@
 from waflib import TaskGen,Task,Utils
 from waflib.Tools import c_preproc
 from waflib.Tools.ccroot import link_task,stlink_task
+@TaskGen.extension('.cpp','.cc','.cxx','.C','.c++')
 def cxx_hook(self,node):
 	return self.create_compiled_task('cxx',node)
-TaskGen.extension('.cpp','.cc','.cxx','.C','.c++')(cxx_hook)
 if not'.c'in TaskGen.task_gen.mappings:
 	TaskGen.task_gen.mappings['.c']=TaskGen.task_gen.mappings['.cpp']
 class cxx(Task.Task):
@@ -20,7 +20,6 @@ class cxxprogram(link_task):
 	vars=['LINKDEPS']
 	ext_out=['.bin']
 	inst_to='${BINDIR}'
-	chmod=Utils.O755
 class cxxshlib(cxxprogram):
 	inst_to='${LIBDIR}'
 class cxxstlib(stlink_task):

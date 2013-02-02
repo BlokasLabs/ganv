@@ -6,6 +6,7 @@ import os
 from waflib import Utils
 from waflib.Tools import ccroot,ar
 from waflib.Configure import conf
+@conf
 def find_irixcc(conf):
 	v=conf.env
 	cc=None
@@ -16,10 +17,11 @@ def find_irixcc(conf):
 	cc=conf.cmd_to_list(cc)
 	try:
 		conf.cmd_and_log(cc+['-version'])
-	except:
+	except Exception:
 		conf.fatal('%r -version could not be executed'%cc)
 	v['CC']=cc
 	v['CC_NAME']='irix'
+@conf
 def irixcc_common_flags(conf):
 	v=conf.env
 	v['CC_SRC_F']=''
@@ -44,6 +46,3 @@ def configure(conf):
 	conf.cc_load_tools()
 	conf.cc_add_flags()
 	conf.link_add_flags()
-
-conf(find_irixcc)
-conf(irixcc_common_flags)

@@ -6,7 +6,7 @@ import os,shlex,sys,time
 from waflib import ConfigSet,Utils,Options,Logs,Context,Build,Errors
 try:
 	from urllib import request
-except:
+except ImportError:
 	from urllib import urlopen
 else:
 	urlopen=request.urlopen
@@ -35,16 +35,16 @@ def download_tool(tool,force=False,ctx=None):
 				continue
 			else:
 				tmp=ctx.root.make_node(os.sep.join((Context.waf_dir,'waflib','extras',tool+'.py')))
-				tmp.write(web.read())
+				tmp.write(web.read(),'wb')
 				Logs.warn('Downloaded %s from %s'%(tool,url))
 				download_check(tmp)
 				try:
 					module=Context.load_tool(tool)
-				except:
+				except Exception:
 					Logs.warn('The tool %s from %s is unusable'%(tool,url))
 					try:
 						tmp.delete()
-					except:
+					except Exception:
 						pass
 					continue
 				return module
@@ -99,7 +99,7 @@ class ConfigurationContext(Context.Context):
 		self.bldnode=(os.path.isabs(out)and self.root or self.path).make_node(out)
 		self.bldnode.mkdir()
 		if not os.path.isdir(self.bldnode.abspath()):
-			conf.fatal('could not create the build directory %s'%self.bldnode.abspath())
+			conf.fatal('Could not create the build directory %s'%self.bldnode.abspath())
 	def execute(self):
 		self.init_dirs()
 		self.cachedir=self.bldnode.make_node(Build.CACHE_DIR)
@@ -146,7 +146,10 @@ class ConfigurationContext(Context.Context):
 			env.store(Context.out_dir+os.sep+Options.lockfile)
 	def prepare_env(self,env):
 		if not env.PREFIX:
-			env.PREFIX=os.path.abspath(os.path.expanduser(Options.options.prefix))
+			if Options.options.prefix or Utils.is_win32:
+				env.PREFIX=os.path.abspath(os.path.expanduser(Options.options.prefix))
+			else:
+				env.PREFIX=''
 		if not env.BINDIR:
 			env.BINDIR=Utils.subst_vars('${PREFIX}/bin',env)
 		if not env.LIBDIR:
@@ -219,15 +222,17 @@ def conf(f):
 			del kw['mandatory']
 		try:
 			return f(*k,**kw)
-		except Errors.ConfigurationError ,e:
+		except Errors.ConfigurationError:
 			if mandatory:
-				raise e
+				raise
 	setattr(ConfigurationContext,f.__name__,fun)
 	setattr(Build.BuildContext,f.__name__,fun)
 	return f
+@conf
 def add_os_flags(self,var,dest=None):
 	try:self.env.append_value(dest or var,shlex.split(self.environ[var]))
 	except KeyError:pass
+@conf
 def cmd_to_list(self,cmd):
 	if isinstance(cmd,str)and cmd.find(' '):
 		try:
@@ -237,7 +242,8 @@ def cmd_to_list(self,cmd):
 		else:
 			return[cmd]
 	return cmd
-def check_waf_version(self,mini='1.6.0',maxi='1.7.0'):
+@conf
+def check_waf_version(self,mini='1.6.99',maxi='1.8.0'):
 	self.start_msg('Checking for waf version in %s-%s'%(str(mini),str(maxi)))
 	ver=Context.HEXVERSION
 	if Utils.num2ver(mini)>ver:
@@ -245,6 +251,7 @@ def check_waf_version(self,mini='1.6.0',maxi='1.7.0'):
 	if Utils.num2ver(maxi)<ver:
 		self.fatal('waf version should be at most %r (%r found)'%(Utils.num2ver(maxi),ver))
 	self.end_msg('ok')
+@conf
 def find_file(self,filename,path_list=[]):
 	for n in Utils.to_list(filename):
 		for d in Utils.to_list(path_list):
@@ -252,6 +259,7 @@ def find_file(self,filename,path_list=[]):
 			if os.path.exists(p):
 				return p
 	self.fatal('Could not find %r'%filename)
+@conf
 def find_program(self,filename,**kw):
 	exts=kw.get('exts',Utils.is_win32 and'.exe,.com,.bat,.cmd'or',.sh,.pl,.py')
 	environ=kw.get('environ',os.environ)
@@ -295,10 +303,11 @@ def find_program(self,filename,**kw):
 	if var:
 		self.env[var]=ret
 	return ret
+@conf
 def find_perl_program(self,filename,path_list=[],var=None,environ=None,exts=''):
 	try:
 		app=self.find_program(filename,path_list=path_list,var=var,environ=environ,exts=exts)
-	except:
+	except Exception:
 		self.find_program('perl',var='PERL')
 		app=self.find_file(filename,os.environ['PATH'].split(os.pathsep))
 		if not app:
@@ -306,10 +315,3 @@ def find_perl_program(self,filename,path_list=[],var=None,environ=None,exts=''):
 		if var:
 			self.env[var]=Utils.to_list(self.env['PERL'])+[app]
 	self.msg('Checking for %r'%filename,app)
-
-conf(add_os_flags)
-conf(cmd_to_list)
-conf(check_waf_version)
-conf(find_file)
-conf(find_program)
-conf(find_perl_program)

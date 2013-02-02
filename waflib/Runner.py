@@ -5,7 +5,7 @@
 import random,atexit
 try:
 	from queue import Queue
-except:
+except ImportError:
 	from Queue import Queue
 from waflib import Utils,Task,Errors,Logs
 GAP=10
@@ -18,7 +18,7 @@ class TaskConsumer(Utils.threading.Thread):
 	def run(self):
 		try:
 			self.loop()
-		except:
+		except Exception:
 			pass
 	def loop(self):
 		while 1:
@@ -31,7 +31,7 @@ pool=Queue()
 def get_pool():
 	try:
 		return pool.get(False)
-	except:
+	except Exception:
 		return TaskConsumer()
 def put_pool(x):
 	pool.put(x)
@@ -77,7 +77,7 @@ class Parallel(object):
 			elif self.frozen:
 				try:
 					cond=self.deadlock==self.processed
-				except:
+				except AttributeError:
 					pass
 				else:
 					if cond:
@@ -133,7 +133,7 @@ class Parallel(object):
 			self.out.put(self)
 		try:
 			pool=self.pool
-		except:
+		except AttributeError:
 			pass
 		else:
 			for x in pool:

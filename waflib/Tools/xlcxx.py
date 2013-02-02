@@ -4,12 +4,14 @@
 
 from waflib.Tools import ccroot,ar
 from waflib.Configure import conf
+@conf
 def find_xlcxx(conf):
 	cxx=conf.find_program(['xlc++_r','xlc++'],var='CXX')
 	cxx=conf.cmd_to_list(cxx)
 	conf.get_xlc_version(cxx)
 	conf.env.CXX_NAME='xlc++'
 	conf.env.CXX=cxx
+@conf
 def xlcxx_common_flags(conf):
 	v=conf.env
 	v['CXX_SRC_F']=[]
@@ -41,6 +43,3 @@ def configure(conf):
 	conf.cxx_load_tools()
 	conf.cxx_add_flags()
 	conf.link_add_flags()
-
-conf(find_xlcxx)
-conf(xlcxx_common_flags)

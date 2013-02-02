@@ -29,9 +29,9 @@ def configure(conf):
 	def get_param(varname,default):
 		return getattr(Options.options,varname,'')or default
 	env=conf.env
-	conf.env.LIBDIR=conf.env.BINDIR=[]
-	env['EXEC_PREFIX']=get_param('EXEC_PREFIX',env['PREFIX'])
-	env['PACKAGE']=getattr(Context.g_module,'APPNAME',None)or env['PACKAGE']
+	env.LIBDIR=env.BINDIR=[]
+	env.EXEC_PREFIX=get_param('EXEC_PREFIX',env.PREFIX)
+	env.PACKAGE=getattr(Context.g_module,'APPNAME',None)or env.PACKAGE
 	complete=False
 	iter=0
 	while not complete and iter<len(_options)+1:

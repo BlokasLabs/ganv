@@ -3,16 +3,9 @@
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
 import os,sys,re,tempfile
-try:
-	import _winreg
-except:
-	try:
-		import winreg as _winreg
-	except:
-		_winreg=None
-from waflib import Utils,TaskGen,Runner,Configure,Task,Options
-from waflib.Logs import debug,info,warn,error
-from waflib.TaskGen import after_method,before_method,feature
+from waflib import Utils,Task,Logs,Options
+from waflib.Logs import debug,warn
+from waflib.TaskGen import after_method,feature
 from waflib.Configure import conf
 from waflib.Tools import ccroot,c,cxx,ar,winres
 g_msvc_systemlibs='''
@@ -41,7 +34,7 @@ all_icl_platforms=[('intel64','amd64'),('em64t','amd64'),('ia32','x86'),('Itaniu
 def options(opt):
 	opt.add_option('--msvc_version',type='string',help='msvc version, eg: "msvc 10.0,msvc 9.0"',default='')
 	opt.add_option('--msvc_targets',type='string',help='msvc targets, eg: "x64,arm"',default='')
-def setup_msvc(conf,versions):
+def setup_msvc(conf,versions,arch=False):
 	platforms=getattr(Options.options,'msvc_targets','').split(',')
 	if platforms==['']:
 		platforms=Utils.to_list(conf.env['MSVC_TARGETS'])or[i for i,j in all_msvc_platforms+all_icl_platforms+all_wince_platforms]
@@ -56,10 +49,14 @@ def setup_msvc(conf,versions):
 				try:
 					arch,(p1,p2,p3)=targets[target]
 					compiler,revision=version.rsplit(' ',1)
-					return compiler,revision,p1,p2,p3
+					if arch:
+						return compiler,revision,p1,p2,p3,arch
+					else:
+						return compiler,revision,p1,p2,p3
 				except KeyError:continue
 		except KeyError:continue
 	conf.fatal('msvc: Impossible to find a valid architecture for building (in setup_msvc)')
+@conf
 def get_msvc_version(conf,compiler,version,target,vcvars):
 	debug('msvc: get_msvc_version: %r %r %r',compiler,version,target)
 	batfile=conf.bldnode.make_node('waf-print-msvc.bat')
@@ -73,14 +70,21 @@ echo LIB=%%LIB%%
 """%(vcvars,target))
 	sout=conf.cmd_and_log(['cmd','/E:on','/V:on','/C',batfile.abspath()])
 	lines=sout.splitlines()
-	if not lines[0]:lines=lines[1:]
-	for x in('Setting environment','Setting SDK environment','Intel(R) C++ Compiler','Intel Parallel Studio'):
-		if lines[0].find(x)!=-1:
-			break
+	if not lines[0]:
+		lines.pop(0)
+	if version=='11.0':
+		if lines[0].startswith('Error'):
+			conf.fatal('msvc: Could not find a valid architecture for building (get_msvc_version_1)')
 	else:
-		debug('msvc: get_msvc_version: %r %r %r -> not found',compiler,version,target)
-		conf.fatal('msvc: Impossible to find a valid architecture for building (in get_msvc_version)')
-	for line in lines[1:]:
+		for x in('Setting environment','Setting SDK environment','Intel(R) C++ Compiler','Intel Parallel Studio'):
+			if lines[0].find(x)>-1:
+				lines.pop(0)
+				break
+		else:
+			debug('msvc: get_msvc_version: %r %r %r -> not found',compiler,version,target)
+			conf.fatal('msvc: Could not find a valid architecture for building (get_msvc_version_2)')
+	MSVC_PATH=MSVC_INCDIR=MSVC_LIBDIR=None
+	for line in lines:
 		if line.startswith('PATH='):
 			path=line[5:]
 			MSVC_PATH=path.split(';')
@@ -88,8 +92,9 @@ echo LIB=%%LIB%%
 			MSVC_INCDIR=[i for i in line[8:].split(';')if i]
 		elif line.startswith('LIB='):
 			MSVC_LIBDIR=[i for i in line[4:].split(';')if i]
-	env={}
-	env.update(os.environ)
+	if None in(MSVC_PATH,MSVC_INCDIR,MSVC_LIBDIR):
+		conf.fatal('msvc: Could not find a valid architecture for building (get_msvc_version_3)')
+	env=dict(os.environ)
 	env.update(PATH=path)
 	compiler_name,linker_name,lib_name=_get_prog_names(conf,compiler)
 	cxx=conf.find_program(compiler_name,path_list=MSVC_PATH)
@@ -108,27 +113,28 @@ echo LIB=%%LIB%%
 	finally:
 		conf.env[compiler_name]=''
 	return(MSVC_PATH,MSVC_INCDIR,MSVC_LIBDIR)
+@conf
 def gather_wsdk_versions(conf,versions):
 	version_pattern=re.compile('^v..?.?\...?.?')
 	try:
-		all_versions=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Wow6432node\\Microsoft\\Microsoft SDKs\\Windows')
+		all_versions=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Wow6432node\\Microsoft\\Microsoft SDKs\\Windows')
 	except WindowsError:
 		try:
-			all_versions=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Microsoft\\Microsoft SDKs\\Windows')
+			all_versions=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Microsoft\\Microsoft SDKs\\Windows')
 		except WindowsError:
 			return
 	index=0
 	while 1:
 		try:
-			version=_winreg.EnumKey(all_versions,index)
+			version=Utils.winreg.EnumKey(all_versions,index)
 		except WindowsError:
 			break
 		index=index+1
 		if not version_pattern.match(version):
 			continue
 		try:
-			msvc_version=_winreg.OpenKey(all_versions,version)
-			path,type=_winreg.QueryValueEx(msvc_version,'InstallationFolder')
+			msvc_version=Utils.winreg.OpenKey(all_versions,version)
+			path,type=Utils.winreg.QueryValueEx(msvc_version,'InstallationFolder')
 		except WindowsError:
 			continue
 		if os.path.isfile(os.path.join(path,'bin','SetEnv.cmd')):
@@ -142,10 +148,10 @@ def gather_wsdk_versions(conf,versions):
 def gather_wince_supported_platforms():
 	supported_wince_platforms=[]
 	try:
-		ce_sdk=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Wow6432node\\Microsoft\\Windows CE Tools\\SDKs')
+		ce_sdk=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Wow6432node\\Microsoft\\Windows CE Tools\\SDKs')
 	except WindowsError:
 		try:
-			ce_sdk=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Microsoft\\Windows CE Tools\\SDKs')
+			ce_sdk=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Microsoft\\Windows CE Tools\\SDKs')
 		except WindowsError:
 			ce_sdk=''
 	if not ce_sdk:
@@ -153,16 +159,16 @@ def gather_wince_supported_platforms():
 	ce_index=0
 	while 1:
 		try:
-			sdk_device=_winreg.EnumKey(ce_sdk,ce_index)
+			sdk_device=Utils.winreg.EnumKey(ce_sdk,ce_index)
 		except WindowsError:
 			break
 		ce_index=ce_index+1
-		sdk=_winreg.OpenKey(ce_sdk,sdk_device)
+		sdk=Utils.winreg.OpenKey(ce_sdk,sdk_device)
 		try:
-			path,type=_winreg.QueryValueEx(sdk,'SDKRootDir')
+			path,type=Utils.winreg.QueryValueEx(sdk,'SDKRootDir')
 		except WindowsError:
 			try:
-				path,type=_winreg.QueryValueEx(sdk,'SDKInformation')
+				path,type=Utils.winreg.QueryValueEx(sdk,'SDKInformation')
 				path,xml=os.path.split(path)
 			except WindowsError:
 				continue
@@ -183,17 +189,17 @@ def gather_msvc_detected_versions():
 	for vcver,vcvar in[('VCExpress','Exp'),('VisualStudio','')]:
 		try:
 			prefix='SOFTWARE\\Wow6432node\\Microsoft\\'+vcver
-			all_versions=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,prefix)
+			all_versions=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,prefix)
 		except WindowsError:
 			try:
 				prefix='SOFTWARE\\Microsoft\\'+vcver
-				all_versions=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,prefix)
+				all_versions=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,prefix)
 			except WindowsError:
 				continue
 		index=0
 		while 1:
 			try:
-				version=_winreg.EnumKey(all_versions,index)
+				version=Utils.winreg.EnumKey(all_versions,index)
 			except WindowsError:
 				break
 			index=index+1
@@ -205,11 +211,9 @@ def gather_msvc_detected_versions():
 			detected_versions.append((versionnumber,version+vcvar,prefix+"\\"+version))
 	def fun(tup):
 		return tup[0]
-	try:
-		detected_versions.sort(key=fun)
-	except:
-		detected_versions.sort(lambda x,y:cmp(x[0],y[0]))
+	detected_versions.sort(key=fun)
 	return detected_versions
+@conf
 def gather_msvc_targets(conf,versions,version,vc_path):
 	targets=[]
 	if os.path.isfile(os.path.join(vc_path,'vcvarsall.bat')):
@@ -229,6 +233,7 @@ def gather_msvc_targets(conf,versions,version,vc_path):
 		except conf.errors.ConfigurationError:
 			pass
 	versions.append(('msvc '+version,targets))
+@conf
 def gather_wince_targets(conf,versions,version,vc_path,vsvars,supported_platforms):
 	for device,platforms in supported_platforms:
 		cetargets=[]
@@ -247,15 +252,16 @@ def gather_wince_targets(conf,versions,version,vc_path,vsvars,supported_platform
 				cetargets.append((platform,(platform,(bindirs,incdirs,libdirs))))
 		if cetargets:
 			versions.append((device+' '+version,cetargets))
+@conf
 def gather_msvc_versions(conf,versions):
 	vc_paths=[]
 	for(v,version,reg)in gather_msvc_detected_versions():
 		try:
 			try:
-				msvc_version=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,reg+"\\Setup\\VC")
+				msvc_version=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,reg+"\\Setup\\VC")
 			except WindowsError:
-				msvc_version=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,reg+"\\Setup\\Microsoft Visual C++")
-			path,type=_winreg.QueryValueEx(msvc_version,'ProductDir')
+				msvc_version=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,reg+"\\Setup\\Microsoft Visual C++")
+			path,type=Utils.winreg.QueryValueEx(msvc_version,'ProductDir')
 			vc_paths.append((version,os.path.abspath(str(path))))
 		except WindowsError:
 			continue
@@ -268,19 +274,20 @@ def gather_msvc_versions(conf,versions):
 	for version,vc_path in vc_paths:
 		vs_path=os.path.dirname(vc_path)
 		conf.gather_msvc_targets(versions,version,vc_path)
+@conf
 def gather_icl_versions(conf,versions):
 	version_pattern=re.compile('^...?.?\....?.?')
 	try:
-		all_versions=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Wow6432node\\Intel\\Compilers\\C++')
+		all_versions=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Wow6432node\\Intel\\Compilers\\C++')
 	except WindowsError:
 		try:
-			all_versions=_winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Intel\\Compilers\\C++')
+			all_versions=Utils.winreg.OpenKey(Utils.winreg.HKEY_LOCAL_MACHINE,'SOFTWARE\\Intel\\Compilers\\C++')
 		except WindowsError:
 			return
 	index=0
 	while 1:
 		try:
-			version=_winreg.EnumKey(all_versions,index)
+			version=Utils.winreg.EnumKey(all_versions,index)
 		except WindowsError:
 			break
 		index=index+1
@@ -291,9 +298,9 @@ def gather_icl_versions(conf,versions):
 			try:
 				if target=='intel64':targetDir='EM64T_NATIVE'
 				else:targetDir=target
-				_winreg.OpenKey(all_versions,version+'\\'+targetDir)
-				icl_version=_winreg.OpenKey(all_versions,version)
-				path,type=_winreg.QueryValueEx(icl_version,'ProductDir')
+				Utils.winreg.OpenKey(all_versions,version+'\\'+targetDir)
+				icl_version=Utils.winreg.OpenKey(all_versions,version)
+				path,type=Utils.winreg.QueryValueEx(icl_version,'ProductDir')
 				if os.path.isfile(os.path.join(path,'bin','iclvars.bat')):
 					try:
 						targets.append((target,(arch,conf.get_msvc_version('intel',version,target,os.path.join(path,'bin','iclvars.bat')))))
@@ -303,8 +310,8 @@ def gather_icl_versions(conf,versions):
 				pass
 		for target,arch in all_icl_platforms:
 			try:
-				icl_version=_winreg.OpenKey(all_versions,version+'\\'+target)
-				path,type=_winreg.QueryValueEx(icl_version,'ProductDir')
+				icl_version=Utils.winreg.OpenKey(all_versions,version+'\\'+target)
+				path,type=Utils.winreg.QueryValueEx(icl_version,'ProductDir')
 				if os.path.isfile(os.path.join(path,'bin','iclvars.bat')):
 					try:
 						targets.append((target,(arch,conf.get_msvc_version('intel',version,target,os.path.join(path,'bin','iclvars.bat')))))
@@ -314,6 +321,7 @@ def gather_icl_versions(conf,versions):
 				continue
 		major=version[0:2]
 		versions.append(('intel '+major,targets))
+@conf
 def get_msvc_versions(conf):
 	if not conf.env['MSVC_INSTALLED_VERSIONS']:
 		lst=[]
@@ -322,14 +330,17 @@ def get_msvc_versions(conf):
 		conf.gather_msvc_versions(lst)
 		conf.env['MSVC_INSTALLED_VERSIONS']=lst
 	return conf.env['MSVC_INSTALLED_VERSIONS']
+@conf
 def print_all_msvc_detected(conf):
 	for version,targets in conf.env['MSVC_INSTALLED_VERSIONS']:
-		info(version)
+		Logs.info(version)
 		for target,l in targets:
-			info("\t"+target)
-def detect_msvc(conf):
+			Logs.info("\t"+target)
+@conf
+def detect_msvc(conf,arch=False):
 	versions=get_msvc_versions(conf)
-	return setup_msvc(conf,versions)
+	return setup_msvc(conf,versions,arch)
+@conf
 def find_lt_names_msvc(self,libname,is_static=False):
 	lt_names=['lib%s.la'%libname,'%s.la'%libname,]
 	for path in self.env['LIBPATH']:
@@ -357,6 +368,7 @@ def find_lt_names_msvc(self,libname,is_static=False):
 				else:
 					raise self.errors.WafError('invalid libtool object file: %s'%laf)
 	return(None,None,None)
+@conf
 def libname_msvc(self,libname,is_static=False):
 	lib=libname.lower()
 	lib=re.sub('\.lib$','',lib)
@@ -385,6 +397,7 @@ def libname_msvc(self,libname,is_static=False):
 				return re.sub('\.lib$','',libn)
 	self.fatal("The library %r could not be found"%libname)
 	return re.sub('\.lib$','',libname)
+@conf
 def check_lib_msvc(self,libname,is_static=False,uselib_store=None):
 	libn=self.libname_msvc(libname,is_static)
 	if not uselib_store:
@@ -393,11 +406,12 @@ def check_lib_msvc(self,libname,is_static=False,uselib_store=None):
 		self.env['STLIB_'+uselib_store]=[libn]
 	else:
 		self.env['LIB_'+uselib_store]=[libn]
+@conf
 def check_libs_msvc(self,libnames,is_static=False):
 	for libname in Utils.to_list(libnames):
 		self.check_lib_msvc(libname,is_static)
 def configure(conf):
-	conf.autodetect()
+	conf.autodetect(True)
 	conf.find_msvc()
 	conf.msvc_common_flags()
 	conf.cc_load_tools()
@@ -406,21 +420,27 @@ def configure(conf):
 	conf.cxx_add_flags()
 	conf.link_add_flags()
 	conf.visual_studio_add_flags()
+@conf
 def no_autodetect(conf):
 	conf.env.NO_MSVC_DETECT=1
 	configure(conf)
-def autodetect(conf):
+@conf
+def autodetect(conf,arch=False):
 	v=conf.env
 	if v.NO_MSVC_DETECT:
 		return
-	compiler,version,path,includes,libdirs=conf.detect_msvc()
+	if arch:
+		compiler,version,path,includes,libdirs,arch=conf.detect_msvc(True)
+		v['DEST_CPU']=arch
+	else:
+		compiler,version,path,includes,libdirs=conf.detect_msvc()
 	v['PATH']=path
 	v['INCLUDES']=includes
 	v['LIBPATH']=libdirs
 	v['MSVC_COMPILER']=compiler
 	try:
 		v['MSVC_VERSION']=float(version)
-	except:
+	except Exception:
 		v['MSVC_VERSION']=float(version[:-3])
 def _get_prog_names(conf,compiler):
 	if compiler=='intel':
@@ -432,6 +452,7 @@ def _get_prog_names(conf,compiler):
 		linker_name='LINK'
 		lib_name='LIB'
 	return compiler_name,linker_name,lib_name
+@conf
 def find_msvc(conf):
 	if sys.platform=='cygwin':
 		conf.fatal('MSVC module does not work under cygwin Python!')
@@ -464,17 +485,19 @@ def find_msvc(conf):
 		if not stliblink:return
 		v['ARFLAGS']=['/NOLOGO']
 	if v.MSVC_MANIFEST:
-		mt=conf.find_program('MT',path_list=path,var='MT')
+		conf.find_program('MT',path_list=path,var='MT')
 		v['MTFLAGS']=['/NOLOGO']
 	conf.load('winres')
 	if not conf.env['WINRC']:
 		warn('Resource compiler not found. Compiling resource file is disabled')
+@conf
 def visual_studio_add_flags(self):
 	v=self.env
-	try:v.prepend_value('INCLUDES',self.environ['INCLUDE'].split(';'))
-	except:pass
-	try:v.prepend_value('LIBPATH',self.environ['LIB'].split(';'))
-	except:pass
+	try:v.prepend_value('INCLUDES',[x for x in self.environ['INCLUDE'].split(';')if x])
+	except Exception:pass
+	try:v.prepend_value('LIBPATH',[x for x in self.environ['LIB'].split(';')if x])
+	except Exception:pass
+@conf
 def msvc_common_flags(conf):
 	v=conf.env
 	v['DEST_BINFMT']='pe'
@@ -502,7 +525,7 @@ def msvc_common_flags(conf):
 	v['CFLAGS_CRT_MULTITHREADED_DLL_DBG']=v['CXXFLAGS_CRT_MULTITHREADED_DLL_DBG']=['/MDd']
 	v['LIB_ST']='%s.lib'
 	v['LIBPATH_ST']='/LIBPATH:%s'
-	v['STLIB_ST']='lib%s.lib'
+	v['STLIB_ST']='%s.lib'
 	v['STLIBPATH_ST']='/LIBPATH:%s'
 	v.append_value('LINKFLAGS',['/NOLOGO'])
 	if v['MSVC_MANIFEST']:
@@ -514,8 +537,10 @@ def msvc_common_flags(conf):
 	v['implib_PATTERN']='%s.lib'
 	v['IMPLIB_ST']='/IMPLIB:%s'
 	v['LINKFLAGS_cstlib']=[]
-	v['cstlib_PATTERN']=v['cxxstlib_PATTERN']='lib%s.lib'
+	v['cstlib_PATTERN']=v['cxxstlib_PATTERN']='%s.lib'
 	v['cprogram_PATTERN']=v['cxxprogram_PATTERN']='%s.exe'
+@after_method('apply_link')
+@feature('c','cxx')
 def apply_flags_msvc(self):
 	if self.env.CC_NAME!='msvc'or not getattr(self,'link_task',None):
 		return
@@ -536,6 +561,8 @@ def apply_flags_msvc(self):
 				except AttributeError:
 					pass
 				break
+@feature('cprogram','cshlib','cxxprogram','cxxshlib')
+@after_method('apply_link')
 def apply_manifest(self):
 	if self.env.CC_NAME=='msvc'and self.env.MSVC_MANIFEST and getattr(self,'link_task',None):
 		out_node=self.link_task.outputs[0]
@@ -593,7 +620,7 @@ def exec_response_command(self,cmd,**kw):
 		if tmp:
 			try:
 				os.remove(tmp)
-			except:
+			except OSError:
 				pass
 	return ret
 def exec_command_msvc(self,*k,**kw):
@@ -609,7 +636,7 @@ def exec_command_msvc(self,*k,**kw):
 					carry=''
 			k=[lst]
 		if self.env['PATH']:
-			env=dict(os.environ)
+			env=dict(self.env.env or os.environ)
 			env.update(PATH=';'.join(self.env['PATH']))
 			kw['env']=env
 	bld=self.generator.bld
@@ -629,26 +656,3 @@ for k in'c cxx cprogram cxxprogram cshlib cxxshlib cstlib cxxstlib'.split():
 		cls.exec_response_command=exec_response_command
 		cls.quote_response_command=quote_response_command
 		cls.exec_mf=exec_mf
-
-conf(get_msvc_version)
-conf(gather_wsdk_versions)
-conf(gather_msvc_targets)
-conf(gather_wince_targets)
-conf(gather_msvc_versions)
-conf(gather_icl_versions)
-conf(get_msvc_versions)
-conf(print_all_msvc_detected)
-conf(detect_msvc)
-conf(find_lt_names_msvc)
-conf(libname_msvc)
-conf(check_lib_msvc)
-conf(check_libs_msvc)
-conf(no_autodetect)
-conf(autodetect)
-conf(find_msvc)
-conf(visual_studio_add_flags)
-conf(msvc_common_flags)
-after_method('apply_link')(apply_flags_msvc)
-feature('c','cxx')(apply_flags_msvc)
-feature('cprogram','cshlib','cxxprogram','cxxshlib')(apply_manifest)
-after_method('apply_link')(apply_manifest)

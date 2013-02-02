@@ -5,11 +5,13 @@
 import os
 from waflib import Task,Utils,Options,Errors,Logs
 from waflib.TaskGen import taskgen_method,before_method,after_method,feature
+@taskgen_method
 def add_marshal_file(self,filename,prefix):
 	if not hasattr(self,'marshal_list'):
 		self.marshal_list=[]
 	self.meths.append('process_marshal')
 	self.marshal_list.append((filename,prefix))
+@before_method('process_source')
 def process_marshal(self):
 	for f,prefix in getattr(self,'marshal_list',[]):
 		node=self.path.find_resource(f)
@@ -35,16 +37,19 @@ class glib_genmarshal(Task.Task):
 	vars=['GLIB_GENMARSHAL_PREFIX','GLIB_GENMARSHAL']
 	color='BLUE'
 	ext_out=['.h']
+@taskgen_method
 def add_enums_from_template(self,source='',target='',template='',comments=''):
 	if not hasattr(self,'enums_list'):
 		self.enums_list=[]
 	self.meths.append('process_enums')
 	self.enums_list.append({'source':source,'target':target,'template':template,'file-head':'','file-prod':'','file-tail':'','enum-prod':'','value-head':'','value-prod':'','value-tail':'','comments':comments})
+@taskgen_method
 def add_enums(self,source='',target='',file_head='',file_prod='',file_tail='',enum_prod='',value_head='',value_prod='',value_tail='',comments=''):
 	if not hasattr(self,'enums_list'):
 		self.enums_list=[]
 	self.meths.append('process_enums')
 	self.enums_list.append({'source':source,'template':'','target':target,'file-head':file_head,'file-prod':file_prod,'file-tail':file_tail,'enum-prod':enum_prod,'value-head':value_head,'value-prod':value_prod,'value-tail':value_tail,'comments':comments})
+@before_method('process_source')
 def process_enums(self):
 	for enum in getattr(self,'enums_list',[]):
 		task=self.create_task('glib_mkenums')
@@ -78,12 +83,14 @@ class glib_mkenums(Task.Task):
 	run_str='${GLIB_MKENUMS} ${GLIB_MKENUMS_OPTIONS} ${GLIB_MKENUMS_SOURCE} > ${GLIB_MKENUMS_TARGET}'
 	color='PINK'
 	ext_out=['.h']
+@taskgen_method
 def add_settings_schemas(self,filename_list):
 	if not hasattr(self,'settings_schema_files'):
 		self.settings_schema_files=[]
 	if not isinstance(filename_list,list):
 		filename_list=[filename_list]
 	self.settings_schema_files.extend(filename_list)
+@taskgen_method
 def add_settings_enums(self,namespace,filename_list):
 	if hasattr(self,'settings_enum_namespace'):
 		raise Errors.WafError("Tried to add gsettings enums to '%s' more than once"%self.name)
@@ -99,6 +106,7 @@ def r_change_ext(self,ext):
 	else:
 		name=name+ext
 	return self.parent.find_or_declare([name])
+@feature('glib2')
 def process_settings(self):
 	enums_tgt_node=[]
 	install_files=[]
@@ -163,12 +171,3 @@ def configure(conf):
 	conf.env['GSETTINGSSCHEMADIR']=gsettingsschemadir
 def options(opt):
 	opt.add_option('--gsettingsschemadir',help='GSettings schema location [Default: ${datadir}/glib-2.0/schemas]',default='',dest='GSETTINGSSCHEMADIR')
-
-taskgen_method(add_marshal_file)
-before_method('process_source')(process_marshal)
-taskgen_method(add_enums_from_template)
-taskgen_method(add_enums)
-before_method('process_source')(process_enums)
-taskgen_method(add_settings_schemas)
-taskgen_method(add_settings_enums)
-feature('glib2')(process_settings)

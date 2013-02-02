@@ -2,10 +2,8 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 import copy,re,os
-from waflib import Task,Utils,Logs,Errors,ConfigSet
+from waflib import Task,Utils,Logs,Errors,ConfigSet,Node
 feats=Utils.defaultdict(set)
 class task_gen(object):
 	mappings={}
@@ -80,6 +78,7 @@ class task_gen(object):
 				if a in x:break
 			else:
 				tmp.append(a)
+		tmp.sort()
 		out=[]
 		while tmp:
 			e=tmp.pop()
@@ -154,7 +153,7 @@ def declare_chain(name='',rule=None,reentrant=None,color='BLUE',ext_in=[],ext_ou
 			_ext_in=ext_in[0]
 		tsk=self.create_task(name,node)
 		cnt=0
-		keys=self.mappings.keys()+self.__class__.mappings.keys()
+		keys=list(self.mappings.keys())+list(self.__class__.mappings.keys())
 		for x in ext:
 			k=node.change_ext(x,ext_in=_ext_in)
 			tsk.outputs.append(k)
@@ -208,6 +207,7 @@ def extension(*k):
 			task_gen.mappings[x]=func
 		return func
 	return deco
+@taskgen_method
 def to_nodes(self,lst,path=None):
 	tmp=[]
 	path=path or self.path
@@ -223,15 +223,49 @@ def to_nodes(self,lst,path=None):
 			raise Errors.WafError("source not found: %r in %r"%(x,self))
 		tmp.append(node)
 	return tmp
+@feature('*')
 def process_source(self):
 	self.source=self.to_nodes(getattr(self,'source',[]))
 	for node in self.source:
 		self.get_hook(node)(self,node)
+@feature('*')
+@before_method('process_source')
 def process_rule(self):
 	if not getattr(self,'rule',None):
 		return
 	name=str(getattr(self,'name',None)or self.target or self.rule)
-	cls=Task.task_factory(name,self.rule,getattr(self,'vars',[]),shell=getattr(self,'shell',True),color=getattr(self,'color','BLUE'))
+	try:
+		cache=self.bld.cache_rule_attr
+	except AttributeError:
+		cache=self.bld.cache_rule_attr={}
+	cls=None
+	if getattr(self,'cache_rule','True'):
+		try:
+			cls=cache[(name,self.rule)]
+		except KeyError:
+			pass
+	if not cls:
+		cls=Task.task_factory(name,self.rule,getattr(self,'vars',[]),shell=getattr(self,'shell',True),color=getattr(self,'color','BLUE'),scan=getattr(self,'scan',None))
+		if getattr(self,'scan',None):
+			cls.scan=self.scan
+		elif getattr(self,'deps',None):
+			def scan(self):
+				nodes=[]
+				for x in self.generator.to_list(getattr(self.generator,'deps',None)):
+					node=self.generator.path.find_resource(x)
+					if not node:
+						self.generator.bld.fatal('Could not find %r (was it declared?)'%x)
+					nodes.append(node)
+				return[nodes,[]]
+			cls.scan=scan
+		if getattr(self,'update_outputs',None):
+			Task.update_outputs(cls)
+		if getattr(self,'always',None):
+			Task.always_run(cls)
+		for x in['after','before','ext_in','ext_out']:
+			setattr(cls,x,getattr(self,x,[]))
+		if getattr(self,'cache_rule','True'):
+			cache[(name,self.rule)]=cls
 	tsk=self.create_task(name)
 	if getattr(self,'target',None):
 		if isinstance(self.target,str):
@@ -249,26 +283,9 @@ def process_rule(self):
 	if getattr(self,'source',None):
 		tsk.inputs=self.to_nodes(self.source)
 		self.source=[]
-	if getattr(self,'scan',None):
-		cls.scan=self.scan
-	elif getattr(self,'deps',None):
-		def scan(self):
-			nodes=[]
-			for x in self.generator.to_list(self.generator.deps):
-				node=self.generator.path.find_resource(x)
-				if not node:
-					self.generator.bld.fatal('Could not find %r (was it declared?)'%x)
-				nodes.append(node)
-			return[nodes,[]]
-		cls.scan=scan
 	if getattr(self,'cwd',None):
 		tsk.cwd=self.cwd
-	if getattr(self,'update_outputs',None)or getattr(self,'on_results',None):
-		Task.update_outputs(cls)
-	if getattr(self,'always',None):
-		Task.always_run(cls)
-	for x in['after','before','ext_in','ext_out']:
-		setattr(cls,x,getattr(self,x,[]))
+@feature('seq')
 def sequence_order(self):
 	if self.meths and self.meths[-1]!='sequence_order':
 		self.meths.append('sequence_order')
@@ -284,7 +301,12 @@ def sequence_order(self):
 re_m4=re.compile('@(\w+)@',re.M)
 class subst_pc(Task.Task):
 	def run(self):
-		code=self.inputs[0].read()
+		if getattr(self.generator,'is_copy',None):
+			self.outputs[0].write(self.inputs[0].read('rb'),'wb')
+			if getattr(self.generator,'chmod',None):
+				os.chmod(self.outputs[0].abspath(),self.generator.chmod)
+			return
+		code=self.inputs[0].read(encoding=getattr(self.generator,'encoding','ISO8859-1'))
 		code=code.replace('%','%%')
 		lst=[]
 		def repl(match):
@@ -301,7 +323,8 @@ class subst_pc(Task.Task):
 			for x in lst:
 				tmp=getattr(self.generator,x,'')or self.env.get_flat(x)or self.env.get_flat(x.upper())
 				d[x]=str(tmp)
-		self.outputs[0].write(code%d)
+		code=code%d
+		self.outputs[0].write(code,encoding=getattr(self.generator,'encoding','ISO8859-1'))
 		self.generator.bld.raw_deps[self.uid()]=self.dep_vars=lst
 		try:delattr(self,'cache_sig')
 		except AttributeError:pass
@@ -317,37 +340,54 @@ class subst_pc(Task.Task):
 		lst=[getattr(self.generator,x,'')for x in vars]
 		upd(Utils.h_list(lst))
 		return self.m.digest()
+@extension('.pc.in')
 def add_pcfile(self,node):
 	tsk=self.create_task('subst_pc',node,node.change_ext('.pc','.pc.in'))
 	self.bld.install_files(getattr(self,'install_path','${LIBDIR}/pkgconfig/'),tsk.outputs)
 class subst(subst_pc):
 	pass
+@feature('subst')
+@before_method('process_source','process_rule')
 def process_subst(self):
-	src=self.to_nodes(getattr(self,'source',[]))
-	tgt=getattr(self,'target',[])
-	if isinstance(tgt,self.path.__class__):
+	src=Utils.to_list(getattr(self,'source',[]))
+	if isinstance(src,Node.Node):
+		src=[src]
+	tgt=Utils.to_list(getattr(self,'target',[]))
+	if isinstance(tgt,Node.Node):
 		tgt=[tgt]
-	tgt=[isinstance(x,self.path.__class__)and x or self.path.find_or_declare(x)for x in Utils.to_list(tgt)]
 	if len(src)!=len(tgt):
-		raise Errors.WafError('invalid source or target for %r'%self)
+		raise Errors.WafError('invalid number of source/target for %r'%self)
 	for x,y in zip(src,tgt):
-		if not(x and y):
-			raise Errors.WafError('invalid source or target for %r'%self)
-		tsk=self.create_task('subst',x,y)
-		for a in('after','before','ext_in','ext_out'):
-			val=getattr(self,a,None)
+		if not x or not y:
+			raise Errors.WafError('null source or target for %r'%self)
+		a,b=None,None
+		if isinstance(x,str)and isinstance(y,str)and x==y:
+			a=self.path.find_node(x)
+			b=self.path.get_bld().make_node(y)
+			if not os.path.isfile(b.abspath()):
+				b.sig=None
+				b.parent.mkdir()
+		else:
+			if isinstance(x,str):
+				a=self.path.find_resource(x)
+			elif isinstance(x,Node.Node):
+				a=x
+			if isinstance(y,str):
+				b=self.path.find_or_declare(y)
+			elif isinstance(y,Node.Node):
+				b=y
+		if not a:
+			raise Errors.WafError('cound not find %r for %r'%(x,self))
+		has_constraints=False
+		tsk=self.create_task('subst',a,b)
+		for k in('after','before','ext_in','ext_out'):
+			val=getattr(self,k,None)
 			if val:
-				setattr(tsk,a,val)
-	inst_to=getattr(self,'install_path',None)
-	if inst_to:
-		self.bld.install_files(inst_to,tgt,chmod=getattr(self,'chmod',Utils.O644))
+				has_constraints=True
+				setattr(tsk,k,val)
+		if not has_constraints and b.name.endswith('.h'):
+			tsk.before=[k for k in('c','cxx')if k in Task.classes]
+		inst_to=getattr(self,'install_path',None)
+		if inst_to:
+			self.bld.install_files(inst_to,b,chmod=getattr(self,'chmod',Utils.O644))
 	self.source=[]
-
-taskgen_method(to_nodes)
-feature('*')(process_source)
-feature('*')(process_rule)
-before_method('process_source')(process_rule)
-feature('seq')(sequence_order)
-extension('.pc.in')(add_pcfile)
-feature('subst')(process_subst)
-before_method('process_source','process_rule')(process_subst)

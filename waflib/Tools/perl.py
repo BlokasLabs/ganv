@@ -6,10 +6,13 @@ import os
 from waflib import Task,Options,Utils
 from waflib.Configure import conf
 from waflib.TaskGen import extension,feature,before_method
+@before_method('apply_incpaths','apply_link','propagate_uselib_vars')
+@feature('perlext')
 def init_perlext(self):
 	self.uselib=self.to_list(getattr(self,'uselib',[]))
 	if not'PERLEXT'in self.uselib:self.uselib.append('PERLEXT')
 	self.env['cshlib_PATTERN']=self.env['cxxshlib_PATTERN']=self.env['perlext_PATTERN']
+@extension('.xs')
 def xsubpp_file(self,node):
 	outnode=node.change_ext('.c')
 	self.create_task('xsubpp',node,outnode)
@@ -18,6 +21,7 @@ class xsubpp(Task.Task):
 	run_str='${PERL} ${XSUBPP} -noprototypes -typemap ${EXTUTILS_TYPEMAP} ${SRC} > ${TGT}'
 	color='BLUE'
 	ext_out=['.h']
+@conf
 def check_perl_version(self,minver=None):
 	res=True
 	if minver:
@@ -42,16 +46,18 @@ def check_perl_version(self,minver=None):
 			res=False
 	self.end_msg(version,color=res and"GREEN"or"YELLOW")
 	return res
+@conf
 def check_perl_module(self,module):
 	cmd=[self.env['PERL'],'-e','use %s'%module]
 	self.start_msg('perl module %s'%module)
 	try:
 		r=self.cmd_and_log(cmd)
-	except:
+	except Exception:
 		self.end_msg(False)
 		return None
 	self.end_msg(r or True)
 	return r
+@conf
 def check_perl_ext_devel(self):
 	env=self.env
 	perl=env.PERL
@@ -72,10 +78,3 @@ def check_perl_ext_devel(self):
 def options(opt):
 	opt.add_option('--with-perl-binary',type='string',dest='perlbinary',help='Specify alternate perl binary',default=None)
 	opt.add_option('--with-perl-archdir',type='string',dest='perlarchdir',help='Specify directory where to install arch specific files',default=None)
-
-before_method('apply_incpaths','apply_link','propagate_uselib_vars')(init_perlext)
-feature('perlext')(init_perlext)
-extension('.xs')(xsubpp_file)
-conf(check_perl_version)
-conf(check_perl_module)
-conf(check_perl_ext_devel)

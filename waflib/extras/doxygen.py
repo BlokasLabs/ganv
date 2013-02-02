@@ -35,7 +35,10 @@ class doxygen(Task.Task):
 			if not self.pars.get('INPUT'):
 				self.pars['INPUT']=self.inputs[0].parent.abspath()
 		if not getattr(self,'output_dir',None):
-			self.output_dir=self.generator.bld.root.find_dir(self.pars['OUTPUT_DIRECTORY'])
+			bld=self.generator.bld
+			self.output_dir=bld.root.find_dir(self.pars['OUTPUT_DIRECTORY'])
+			if not self.output_dir:
+				self.output_dir=bld.path.find_or_declare(self.pars['OUTPUT_DIRECTORY'])
 		self.signature()
 		return Task.Task.runnable_status(self)
 	def scan(self):
@@ -64,7 +67,7 @@ class doxygen(Task.Task):
 		code=code
 		cmd=Utils.subst_vars(DOXY_STR,self.env)
 		env=self.env.env or None
-		proc=Utils.subprocess.Popen(cmd,shell=True,stdin=Utils.subprocess.PIPE,env=env)
+		proc=Utils.subprocess.Popen(cmd,shell=True,stdin=Utils.subprocess.PIPE,env=env,cwd=self.generator.bld.path.get_bld().abspath())
 		proc.communicate(code)
 		return proc.returncode
 	def post_run(self):
@@ -91,6 +94,7 @@ class tar(Task.Task):
 	def __str__(self):
 		tgt_str=' '.join([a.nice_path(self.env)for a in self.outputs])
 		return'%s: %s\n'%(self.__class__.__name__,tgt_str)
+@feature('doxygen')
 def process_doxy(self):
 	if not getattr(self,'doxyfile',None):
 		self.generator.bld.fatal('no doxyfile??')
@@ -113,5 +117,3 @@ def process_doxy(self):
 def configure(conf):
 	conf.find_program('doxygen',var='DOXYGEN')
 	conf.find_program('tar',var='TAR')
-
-feature('doxygen')(process_doxy)

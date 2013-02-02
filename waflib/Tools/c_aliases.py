@@ -12,7 +12,7 @@ def get_extensions(lst):
 			if not isinstance(x,str):
 				x=x.name
 			ret.append(x[x.rfind('.')+1:])
-		except:
+		except Exception:
 			pass
 	return ret
 def sniff_features(**kw):
@@ -37,20 +37,19 @@ def sniff_features(**kw):
 def set_features(kw,_type):
 	kw['_type']=_type
 	kw['features']=Utils.to_list(kw.get('features',[]))+Utils.to_list(sniff_features(**kw))
+@conf
 def program(bld,*k,**kw):
 	set_features(kw,'program')
 	return bld(*k,**kw)
+@conf
 def shlib(bld,*k,**kw):
 	set_features(kw,'shlib')
 	return bld(*k,**kw)
+@conf
 def stlib(bld,*k,**kw):
 	set_features(kw,'stlib')
 	return bld(*k,**kw)
+@conf
 def objects(bld,*k,**kw):
 	set_features(kw,'objects')
 	return bld(*k,**kw)
-
-conf(program)
-conf(shlib)
-conf(stlib)
-conf(objects)

@@ -167,9 +167,9 @@ struct GanvCanvasImpl {
 	void set_zoom_and_font_size(double zoom, double points);
 
 	void for_each_node(GanvNodeFunc f, void* data);
-	void for_each_edge_from(const GanvNode* tail, GanvEdgeFunc f);
-	void for_each_edge_to(const GanvNode* head, GanvEdgeFunc f);
-	void for_each_edge_on(const GanvNode* node, GanvEdgeFunc f);
+	void for_each_edge_from(const GanvNode* tail, GanvEdgeFunc f, void* data);
+	void for_each_edge_to(const GanvNode* head, GanvEdgeFunc f, void* data);
+	void for_each_edge_on(const GanvNode* node, GanvEdgeFunc f, void* data);
 
 	void add_item(GanvNode* i);
 	bool remove_item(GanvNode* i);
@@ -322,7 +322,7 @@ GanvCanvasImpl::selection_move_finished()
 }
 
 static void
-select_if_tail_is_selected(GanvEdge* edge)
+select_if_tail_is_selected(GanvEdge* edge, void* data)
 {
 	GanvNode* tail = edge->impl->tail;
 	gboolean  selected;
@@ -338,7 +338,7 @@ select_if_tail_is_selected(GanvEdge* edge)
 }
 
 static void
-select_if_head_is_selected(GanvEdge* edge)
+select_if_head_is_selected(GanvEdge* edge, void* data)
 {
 	GanvNode* head = edge->impl->head;
 	gboolean  selected;
@@ -359,10 +359,12 @@ select_edges(GanvPort* port, void* data)
 	GanvCanvasImpl* impl = (GanvCanvasImpl*)data;
 	if (port->impl->is_input) {
 		impl->for_each_edge_to(GANV_NODE(port),
-		                       select_if_tail_is_selected);
+		                       select_if_tail_is_selected,
+		                       NULL);
 	} else {
 		impl->for_each_edge_from(GANV_NODE(port),
-		                         select_if_head_is_selected);
+		                         select_if_head_is_selected,
+		                         NULL);
 	}
 }
 
@@ -400,6 +402,15 @@ GanvCanvasImpl::remove_item(GanvNode* item)
 	return ret;
 }
 
+static void
+select_if_ends_are_selected(GanvEdge* edge, void* data)
+{
+	if (ganv_node_is_selected(ganv_edge_get_tail(edge)) &&
+	    ganv_node_is_selected(ganv_edge_get_head(edge))) {
+		ganv_edge_select(edge);
+	}
+}
+	    
 void
 GanvCanvasImpl::select_item(GanvNode* m)
 {
@@ -409,7 +420,7 @@ GanvCanvasImpl::select_item(GanvNode* m)
 	if (GANV_IS_MODULE(m)) {
 		ganv_module_for_each_port(GANV_MODULE(m), select_edges, this);
 	} else {
-		for_each_edge_on(m, ganv_edge_select);
+		for_each_edge_on(m, select_if_ends_are_selected, this);
 	}
 
 	g_object_set(m, "selected", TRUE, NULL);
@@ -421,10 +432,12 @@ unselect_edges(GanvPort* port, void* data)
 	GanvCanvasImpl* impl = (GanvCanvasImpl*)data;
 	if (port->impl->is_input) {
 		impl->for_each_edge_to(GANV_NODE(port),
-		                       ganv_edge_unselect);
+		                       (GanvEdgeFunc)ganv_edge_unselect,
+		                       NULL);
 	} else {
 		impl->for_each_edge_from(GANV_NODE(port),
-		                         ganv_edge_unselect);
+		                         (GanvEdgeFunc)ganv_edge_unselect,
+		                         NULL);
 	}
 }
 
@@ -435,7 +448,7 @@ GanvCanvasImpl::unselect_item(GanvNode* m)
 	if (GANV_IS_MODULE(m)) {
 		ganv_module_for_each_port(GANV_MODULE(m), unselect_edges, this);
 	} else {
-		for_each_edge_on(m, ganv_edge_unselect);
+		for_each_edge_on(m, (GanvEdgeFunc)ganv_edge_unselect, NULL);
 	}
 
 	// Unselect item
@@ -465,14 +478,15 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 	agsafeset(G, (char*)"compound", (char*)"true", NULL);
 	agsafeset(G, (char*)"remincross", (char*)"true", NULL);
 	agsafeset(G, (char*)"overlap", (char*)"scale", NULL);
-	agsafeset(G, (char*)"nodesep", (char*)"0.0", NULL);
+	agsafeset(G, (char*)"nodesep", (char*)"0.05", NULL);
 	gv_set(G, "fontsize", ganv_canvas_get_font_size(_gcanvas));
 	gv_set(G, "dpi", dpi);
 
 	nodes.gvc = gvc;
 	nodes.G   = G;
 
-	if (_gcanvas->direction == GANV_DIRECTION_RIGHT) {
+	const bool flow_right = _gcanvas->direction;
+	if (flow_right) {
 		agraphattr(G, (char*)"rankdir", (char*)"LR");
 	} else {
 		agraphattr(G, (char*)"rankdir", (char*)"TD");
@@ -482,75 +496,128 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 	std::ostringstream ss;
 	FOREACH_ITEM(_items, i) {
 		if (GANV_IS_MODULE(*i)) {
-			// Create a subgraph for this node
-			ss.str("");
-			ss << "cluster" << id++;
-			Agraph_t* subg = agsubg(G, (char*)ss.str().c_str());
-			agsafeset(subg, (char*)"shape", (char*)"box", NULL);
-			agsafeset(subg, (char*)"pad", (char*)"0", NULL);
-			gv_set(subg, "width",
-			       ganv_box_get_width(GANV_BOX(*i)) / dpi);
-			gv_set(subg, "height",
-			       ganv_box_get_height(GANV_BOX(*i)) / dpi);
+			GanvModule* const m = GANV_MODULE(*i);
 
-			// Make a borderless node for the title (instead of simply setting
-			// a title on the subgraph, so partners can be connected)
 			ss.str("");
 			ss << "n" << id++;
-			Agnode_t* node = agnode(subg, strdup(ss.str().c_str()));
-			agsafeset(node, (char*)"pos", (char*)"0,0", NULL);
-			agsafeset(node, (char*)"shape", (char*)"box", NULL);
-			agsafeset(node, (char*)"penwidth", (char*)"0", NULL);
-			agsafeset(node, (char*)"margin", (char*)"0", NULL);
-			agsafeset(node, (char*)"pad", (char*)"0", NULL);
-			const char* label = ganv_node_get_label(GANV_NODE(*i));
-			if (label) {
-				agsafeset(node, (char*)"label", (char*)label, NULL);
-				double width, height;
-				g_object_get((*i)->impl->label, "width", &width, "height", &height, NULL);
-				gv_set(node, "width", width / dpi);
-				gv_set(node, "height", height / dpi);
-			}
+			const std::string node_id = ss.str();
+			Agnode_t* node = agnode(G, strdup(node_id.c_str()));
 			nodes.insert(std::make_pair(*i, (Agnode_t*)node));
+			agsafeset(node, (char*)"shape", (char*)"plaintext", NULL);
+			gv_set(node, "width", ganv_box_get_width(GANV_BOX(*i)) / dpi);
+			gv_set(node, "height", ganv_box_get_height(GANV_BOX(*i)) / dpi);
 
-			// Make a node in the subgraph for each port on this module
-			GanvModule* const m = GANV_MODULE(*i);
+			std::string inputs;   // Down flow
+			std::string outputs;  // Down flow
+			std::string ports;    // Right flow
+			unsigned    n_inputs  = 0;
+			unsigned    n_outputs = 0;
 			for (size_t i = 0; i < ganv_module_num_ports(m); ++i) {
 				GanvPort* port = ganv_module_get_port(m, i);
 				ss.str("");
-				ss << "p" << id++;
-				Agnode_t* pnode = agnode(subg, (char*)ss.str().c_str());
-				agsafeset(pnode, (char*)"shape", (char*)"box", NULL);
-				agsafeset(pnode, (char*)"margin", (char*)"0", NULL);
-				agsafeset(pnode, (char*)"pin", (char*)"true", NULL);
-				const char* port_label = ganv_node_get_label(GANV_NODE(port));
-				if (_gcanvas->direction == GANV_DIRECTION_RIGHT && port_label) {
-					agsafeset(pnode, (char*)"label", (char*)port_label, NULL);
+				ss << port;
+
+				if (port->impl->is_input) {
+					++n_inputs;
+				} else {
+					++n_outputs;
 				}
 
-				// Fix position (we don't want ports to be arranged)
-				// (TODO: I don't think dot actually supports this...)
-				double x, y;
-				g_object_get(G_OBJECT(port), "x", &x, "y", &y, NULL);
+				std::string cell = std::string("<TD PORT=\"") + ss.str() + "\"";
+
+				cell += " FIXEDSIZE=\"TRUE\"";
 				ss.str("");
-				ss << (x / dpi) << "," << (-y / dpi);
-				agsafeset(pnode, (char*)"pos", (char*)ss.str().c_str(), NULL);
-				gv_set(pnode, "width",
-				       ganv_box_get_width(GANV_BOX(port)) / dpi);
-				gv_set(pnode, "height",
-				       ganv_box_get_height(GANV_BOX(port)) / dpi);
-				nodes.insert(std::make_pair(GANV_NODE(port), pnode));
+				ss << ganv_box_get_width(GANV_BOX(port));// / dpp * 1.3333333;
+				cell += " WIDTH=\"" + ss.str() + "\"";
+
+				ss.str("");
+				ss << ganv_box_get_height(GANV_BOX(port));// / dpp * 1.333333;
+				cell += " HEIGHT=\"" + ss.str() + "\"";
+			
+				cell += ">";
+				const char* label = ganv_node_get_label(GANV_NODE(port));
+				if (label && flow_right) {
+					cell += label;
+				}
+				cell += "</TD>";
+
+				if (flow_right) {
+					ports += "<TR>" + cell + "</TR>";
+				} else if (port->impl->is_input) {
+					inputs += cell;
+				} else {
+					outputs += cell;
+				}
+				
+				nodes.insert(std::make_pair(GANV_NODE(port), node));
 			}
+
+			const unsigned n_cols = std::max(n_inputs, n_outputs);
+			
+			std::string html = "<TABLE CELLPADDING=\"0\" CELLSPACING=\"0\">";
+
+			// Input row (down flow only)
+			if (!inputs.empty()) {
+				for (unsigned i = n_inputs; i < n_cols + 1; ++i) {
+					inputs += "<TD BORDER=\"0\"></TD>";
+				}
+				html += std::string("<TR>") + inputs + "</TR>";
+			}
+
+			// Label row
+			std::stringstream colspan;
+			colspan << (flow_right ? 1 : (n_cols + 1));
+			html += std::string("<TR><TD BORDER=\"0\" CELLPADDING=\"2\" COLSPAN=\"")
+				+ colspan.str()
+				+ "\">";
+			const char* label = ganv_node_get_label(GANV_NODE(m));
+			if (label) {
+				html += label;
+			}
+			html += "</TD></TR>";
+
+			// Ports rows (right flow only)
+			if (!ports.empty()) {
+				html += ports;
+			}
+
+			// Output row (down flow only)
+			if (!outputs.empty()) {
+				for (unsigned i = n_outputs; i < n_cols + 1; ++i) {
+					outputs += "<TD BORDER=\"0\"></TD>";
+				}
+				html += std::string("<TR>") + outputs + "</TR>";
+			}
+			html += "</TABLE>";
+			
+			char* html_label_str = agstrdup_html((char*)html.c_str());
+
+			agsafeset(node, (char*)"label", (char*)html_label_str, NULL);
 		} else if (GANV_IS_CIRCLE(*i)) {
 			ss.str("");
 			ss << "n" << id++;
 			Agnode_t* node = agnode(G, strdup(ss.str().c_str()));
-			agsafeset(node, (char*)"width", (char*)"1.0", NULL);
-			agsafeset(node, (char*)"height", (char*)"1.0", NULL);
-			agsafeset(node, (char*)"shape", (char*)"ellipse", NULL);
-			agsafeset(node, (char*)"label",
-			          (char*)ganv_node_get_label(GANV_NODE(*i)),
-			          NULL);
+			agsafeset(node, (char*)"shape", (char*)"circle", NULL);
+			agsafeset(node, (char*)"fixedsize", (char*)"true", NULL);
+			agsafeset(node, (char*)"margin", (char*)"0.0,0.0", NULL);
+
+			const double radius   = ganv_circle_get_radius(GANV_CIRCLE(*i));
+			const double penwidth = ganv_node_get_border_width(GANV_NODE(*i));
+			const double span     = (radius + penwidth) * 2.3 / dpi;
+			gv_set(node, (char*)"width", span);
+			gv_set(node, (char*)"height", span);
+			gv_set(node, (char*)"penwidth", penwidth);
+
+			if (ganv_node_get_dash_length(GANV_NODE(*i)) > 0.0) {
+				agsafeset(node, (char*)"style", (char*)"dashed", NULL);
+			}
+				
+			const char* label = ganv_node_get_label(GANV_NODE(*i));
+			if (label) {
+				agsafeset(node, (char*)"label", (char*)label, NULL);
+			} else {
+				agsafeset(node, (char*)"label", (char*)"", NULL);
+			}
 			nodes.insert(std::make_pair(*i, node));
 		} else {
 			std::cerr << "Unable to arrange item of unknown type" << std::endl;
@@ -558,20 +625,28 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 	}
 
 	FOREACH_EDGE(_edges, i) {
-		const GanvEdge* const edge = *i;
-
-		GVNodes::iterator tail_i = nodes.find(edge->impl->tail);
-		GVNodes::iterator head_i = nodes.find(edge->impl->head);
+		const GanvEdge* const edge   = *i;
+		GVNodes::iterator     tail_i = nodes.find(edge->impl->tail);
+		GVNodes::iterator     head_i = nodes.find(edge->impl->head);
 
 		if (tail_i != nodes.end() && head_i != nodes.end()) {
-			agedge(G, tail_i->second, head_i->second);
+			Agedge_t* e = agedge(G, tail_i->second, head_i->second);
+			if (GANV_IS_PORT(edge->impl->tail)) {
+				ss.str("");
+				ss << edge->impl->tail << (flow_right ? ":e" : ":s");
+				agsafeset(e, (char*)"tailport", (char*)ss.str().c_str(), NULL);
+			}
+			if (GANV_IS_PORT(edge->impl->head)) {
+				ss.str("");
+				ss << edge->impl->head << (flow_right ? ":w" : ":n");
+				agsafeset(e, (char*)"headport", (char*)ss.str().c_str(), NULL);
+			}
 		} else {
 			std::cerr << "Unable to find graphviz node" << std::endl;
 		}
 	}
 
-	// Add edges between partners to have them lined up as if they are
-	// connected
+	// Add edges between partners to have them lined up as if connected
 	for (GVNodes::iterator i = nodes.begin(); i != nodes.end(); ++i) {
 		GanvNode* partner = ganv_node_get_partner(i->first);
 		if (partner) {
@@ -605,6 +680,7 @@ GanvCanvasImpl::remove_edge(GanvEdge* edge)
 		_selected_edges.erase(edge);
 		_edges.erase(edge);
 		_dst_edges.erase(edge);
+		ganv_edge_request_redraw(GANV_ITEM(edge)->canvas, &edge->impl->coords);
 		gtk_object_destroy(GTK_OBJECT(edge));
 	}
 }
@@ -903,7 +979,6 @@ GanvCanvasImpl::select_drag_handler(GdkEvent* event)
 				"fill-color", SELECT_RECT_FILL_COLOUR,
 				"border-color", SELECT_RECT_BORDER_COLOUR,
 				NULL));
-		ganv_item_lower_to_bottom(GANV_ITEM(_select_rect));
 		ganv_item_grab(
 			GANV_ITEM(root()), GDK_POINTER_MOTION_MASK|GDK_BUTTON_RELEASE_MASK,
 			NULL, event->button.time);
@@ -924,7 +999,8 @@ GanvCanvasImpl::select_drag_handler(GdkEvent* event)
 		// Select all modules within rect
 		FOREACH_ITEM(_items, i) {
 			GanvNode* node = *i;
-			if (ganv_node_is_within(
+			if ((void*)node != (void*)_select_rect &&
+			    ganv_node_is_within(
 				    node,
 				    ganv_box_get_x1(_select_rect),
 				    ganv_box_get_y1(_select_rect),
@@ -1125,26 +1201,31 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 			const int    screen_height = gdk_screen_get_height(screen);
 			const double drag_dx       = mouse_x - control_start_x;
 			const double drag_dy       = mouse_y - control_start_y;
+			const double xpad          = 100.0;  // Pad from screen edge
+			const double ythresh       = 0.2;  // Minimum y fraction for fine
 
-			const double range_x = (drag_dx > 0)
-				? (screen_width - control_start_x)
-				: control_start_x;
+			const double range_x = ((drag_dx > 0)
+			                        ? (screen_width - control_start_x)
+			                        : control_start_x) - xpad;
 
-			const double range_y = (drag_dy > 0)
-				? (screen_height - control_start_y)
-				: control_start_y;
+			const double range_y = ((drag_dy > 0)
+			                        ? (screen_height - control_start_y)
+			                        : control_start_y);
 
 			const double dx = drag_dx / range_x;
-			const double dy = drag_dy / range_y;
+			const double dy = fabs(drag_dy / range_y);
 
 			const double value_range = (drag_dx > 0)
 				? port->impl->control->max - control_start_value
 				: control_start_value - port->impl->control->min;
 
-			const double sens = fmaxf(1.0 - fabs(dy), value_range / range_x);
+			const double fine = (dy < 0.20)
+				? 0.0
+				: ((dy - ythresh) * (1/(1 + ythresh)));
 
+			const double sens   = fmaxf(1.0 - fine, value_range / range_x);
 			const double dvalue = (dx * value_range) * sens;
-			double value = control_start_value + dvalue;
+			double       value  = control_start_value + dvalue;
 			if (value < port->impl->control->min) {
 				value = port->impl->control->min;
 			} else if (value > port->impl->control->max) {
@@ -1188,6 +1269,7 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 		g_object_get(G_OBJECT(port), "selected", &selected, NULL);
 		if (!control_dragging && !selected) {
 			g_object_set(G_OBJECT(port), "highlighted", TRUE, NULL);
+			return true;
 		}
 		break;
 
@@ -1204,6 +1286,7 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 			return true;
 		} else if (!control_dragging) {
 			g_object_set(G_OBJECT(port), "highlighted", FALSE, NULL);
+			return true;
 		}
 		break;
 
@@ -1297,36 +1380,39 @@ GanvCanvasImpl::for_each_node(GanvNodeFunc f,
 
 void
 GanvCanvasImpl::for_each_edge_from(const GanvNode* tail,
-                                   GanvEdgeFunc    f)
+                                   GanvEdgeFunc    f,
+                                   void*           data)
 {
 	for (GanvCanvasImpl::Edges::const_iterator i = first_edge_from(tail);
 	     i != _edges.end() && (*i)->impl->tail == tail;) {
 		GanvCanvasImpl::Edges::const_iterator next = i;
 		++next;
-		f((*i));
+		f((*i), data);
 		i = next;
 	}
 }
 
 void
 GanvCanvasImpl::for_each_edge_to(const GanvNode* head,
-                                 GanvEdgeFunc    f)
+                                 GanvEdgeFunc    f,
+                                 void*           data)
 {
 	for (GanvCanvasImpl::Edges::const_iterator i = first_edge_to(head);
 	     i != _dst_edges.end() && (*i)->impl->head == head;) {
 		GanvCanvasImpl::Edges::const_iterator next = i;
 		++next;
-		f((*i));
+		f((*i), data);
 		i = next;
 	}
 }
 
 void
 GanvCanvasImpl::for_each_edge_on(const GanvNode* node,
-                                 GanvEdgeFunc    f)
+                                 GanvEdgeFunc    f,
+                                 void*           data)
 {
-	for_each_edge_from(node, f);
-	for_each_edge_to(node, f);
+	for_each_edge_from(node, f, data);
+	for_each_edge_to(node, f, data);
 }
 
 void
@@ -1425,13 +1511,14 @@ Canvas::Canvas(double width, double height)
 	g_signal_connect(gobj(), "disconnect",
 	                 G_CALLBACK(on_disconnect), this);
 
-	Glib::signal_timeout().connect(
+	_animate_connection = Glib::signal_timeout().connect(
 		sigc::mem_fun(impl(), &GanvCanvasImpl::animate_selected), 120);
 }
 
 Canvas::~Canvas()
 {
-	destroy();
+	_animate_connection.disconnect();
+	clear();
 	delete impl();
 }
 
@@ -1442,6 +1529,12 @@ Canvas::remove_edge(Node* item1, Node* item2)
 	if (edge) {
 		impl()->remove_edge(edge->gobj());
 	}
+}
+
+void
+Canvas::remove_edge(Edge* edge)
+{
+	impl()->remove_edge(edge->gobj());
 }
 
 Edge*
@@ -1456,15 +1549,21 @@ Canvas::get_edge(Node* tail, Node* head) const
 }
 
 void
-Canvas::for_each_edge(EdgePtrFunc f, void* data)
+Canvas::for_each_edge(GanvEdgeFunc f, void* data)
 {
-	FOREACH_EDGE(impl()->_edges, i) {
+	for (GanvCanvasImpl::Edges::iterator i = impl()->_edges.begin();
+	     i != impl()->_edges.end();) {
+		GanvCanvasImpl::Edges::iterator next = i;
+		++next;
+
 		f((*i), data);
+
+		i = next;
 	}
 }
 
 void
-Canvas::for_each_selected_edge(EdgePtrFunc f, void* data)
+Canvas::for_each_selected_edge(GanvEdgeFunc f, void* data)
 {
 	FOREACH_EDGE(impl()->_selected_edges, i) {
 		f((*i), data);
@@ -1759,16 +1858,22 @@ ganv_canvas_zoom_full(GanvCanvas* canvas)
 	double bottom = DBL_MAX;
 
 	FOREACH_ITEM(canvas->impl->_items, i) {
-		double x, y, w, h;
-		g_object_get(G_OBJECT(*i), "x", &x, "y", &y, "w", &w, "h", &h, NULL);
-		if (x < left)
-			left = x;
-		if (x + w > right)
-			right = x + w;
-		if (y < bottom)
-			bottom = y;
-		if (y + h > top)
-			top = y + h;
+		GObject* const obj = G_OBJECT(*i);
+		if (GANV_IS_CIRCLE(*i)) {
+			double x = 0.0, y = 0.0, r = 0.0;
+			g_object_get(obj, "x", &x, "y", &y, "radius", &r, NULL);
+			left   = MIN(left, x - r);
+			right  = MAX(right, x + r);
+			bottom = MIN(bottom, y - r);
+			top    = MAX(top, y + r);
+		} else {
+			double x = 0.0, y = 0.0, w = 0.0, h = 0.0;
+			g_object_get(obj, "x", &x, "y", &y, "w", &w, "h", &h, NULL);
+			left   = MIN(left, x);
+			right  = MAX(right, x + w);
+			bottom = MIN(bottom, y);
+			top    = MAX(top, y + h);
+		}
 	}
 
 	static const double pad = 8.0;
@@ -1927,25 +2032,28 @@ ganv_canvas_for_each_selected_node(GanvCanvas*  canvas,
 void
 ganv_canvas_for_each_edge_from(GanvCanvas*     canvas,
                                const GanvNode* tail,
-                               GanvEdgeFunc    f)
+                               GanvEdgeFunc    f,
+                               void*           data)
 {
-	canvas->impl->for_each_edge_from(tail, f);
+	canvas->impl->for_each_edge_from(tail, f, data);
 }
 
 void
 ganv_canvas_for_each_edge_to(GanvCanvas*     canvas,
                              const GanvNode* head,
-                             GanvEdgeFunc    f)
+                             GanvEdgeFunc    f,
+                             void*           data)
 {
-	canvas->impl->for_each_edge_to(head, f);
+	canvas->impl->for_each_edge_to(head, f, data);
 }
 
 void
 ganv_canvas_for_each_edge_on(GanvCanvas*     canvas,
                              const GanvNode* node,
-                             GanvEdgeFunc    f)
+                             GanvEdgeFunc    f,
+                             void*           data)
 {
-	canvas->impl->for_each_edge_on(node, f);
+	canvas->impl->for_each_edge_on(node, f, data);
 }
 
 GdkCursor*
@@ -1963,7 +2071,7 @@ ganv_canvas_port_event(GanvCanvas* canvas,
 }
 
 void
-ganv_canvas_destroy(GanvCanvas* canvas)
+ganv_canvas_clear(GanvCanvas* canvas)
 {
 	canvas->impl->_selected_items.clear();
 	canvas->impl->_selected_edges.clear();
@@ -2024,6 +2132,9 @@ ganv_canvas_arrange(GanvCanvas* canvas)
 	char* locale = strdup(setlocale(LC_NUMERIC, NULL));
 	setlocale(LC_NUMERIC, "POSIX");
 
+	const double dpi = gdk_screen_get_resolution(gdk_screen_get_default());
+	const double dpp = dpi / 72.0;
+
 	// Arrange to graphviz coordinates
 	for (GVNodes::iterator i = nodes.begin(); i != nodes.end(); ++i) {
 		if (GANV_ITEM(i->first)->parent != GANV_ITEM(ganv_canvas_get_root(canvas))) {
@@ -2032,15 +2143,22 @@ ganv_canvas_arrange(GanvCanvas* canvas)
 		const string pos   = agget(i->second, (char*)"pos");
 		const string x_str = pos.substr(0, pos.find(","));
 		const string y_str = pos.substr(pos.find(",") + 1);
-		const double cx    = lrint(strtod(x_str.c_str(), NULL) * 1.2);
-		const double cy    = lrint(strtod(y_str.c_str(), NULL) * 1.2);
-		const double w     = ganv_box_get_width(GANV_BOX(i->first));
+		const double cx    = lrint(strtod(x_str.c_str(), NULL) * dpp);
+		const double cy    = lrint(strtod(y_str.c_str(), NULL) * dpp);
+
+		double w, h;
+		if (GANV_IS_BOX(i->first)) {
+			w = ganv_box_get_width(GANV_BOX(i->first));
+			h = ganv_box_get_height(GANV_BOX(i->first));
+		} else {
+			w = h = ganv_circle_get_radius(GANV_CIRCLE(i->first)) * 2.3;
+		}
 
 		/* Dot node positions are supposedly node centers, but things only
 		   match up if x is interpreted as center and y as top...
 		*/
 		const double x = cx - (w / 2.0);
-		const double y = -cy;
+		const double y = -cy - (h / 2.0);
 
 		ganv_node_move_to(i->first, x, y);
 
@@ -2073,7 +2191,7 @@ ganv_canvas_arrange(GanvCanvas* canvas)
 	}
 	nodes.cleanup();
 
-	static const double border_width = canvas->impl->_font_size;
+	static const double border_width = canvas->impl->_font_size * 2.0;
 	canvas->impl->move_contents_to_internal(border_width, border_width, least_x, least_y);
 	ganv_canvas_base_scroll_to(GANV_CANVAS_BASE(canvas->impl->_gcanvas), 0, 0);
 

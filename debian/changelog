@@ -1,3 +1,13 @@
+ganv (0~svn5021~dfsg0-1) experimental; urgency=low
+
+  * New upstream snapshot.
+  * Improve repackaging.
+  * Refresh 1001-dont_run_ldconfig.patch.
+  * Fix Vcs fields.
+  * Update Standards-Version.
+
+ -- Alessio Treglia <alessio@debian.org>  Sat, 02 Feb 2013 10:57:30 +0000
+
 ganv (0~svn4468~dfsg0-1) unstable; urgency=low
 
   * New upstream snapshot:

@@ -6,6 +6,7 @@ import os
 from waflib import Utils
 from waflib.Tools import ccroot,ar
 from waflib.Configure import conf
+@conf
 def find_sxx(conf):
 	v=conf.env
 	cc=None
@@ -17,10 +18,11 @@ def find_sxx(conf):
 	cc=conf.cmd_to_list(cc)
 	try:
 		conf.cmd_and_log(cc+['-flags'])
-	except:
+	except Exception:
 		conf.fatal('%r is not a Sun compiler'%cc)
 	v['CXX']=cc
 	v['CXX_NAME']='sun'
+@conf
 def sxx_common_flags(conf):
 	v=conf.env
 	v['CXX_SRC_F']=[]
@@ -50,6 +52,3 @@ def configure(conf):
 	conf.cxx_load_tools()
 	conf.cxx_add_flags()
 	conf.link_add_flags()
-
-conf(find_sxx)
-conf(sxx_common_flags)

@@ -2,9 +2,7 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
-typos={'feature':'features','sources':'source','targets':'target','include':'includes','export_include':'export_includes','define':'defines','importpath':'includes','installpath':'install_path',}
+typos={'feature':'features','sources':'source','targets':'target','include':'includes','export_include':'export_includes','define':'defines','importpath':'includes','installpath':'install_path','iscopy':'is_copy',}
 meths_typos=['__call__','program','shlib','stlib','objects']
 from waflib import Logs,Build,Node,Task,TaskGen,ConfigSet,Errors,Utils
 import waflib.Tools.ccroot
@@ -18,7 +16,7 @@ def check_same_targets(self):
 			mp[node].append(tsk)
 		try:
 			uids[tsk.uid()].append(tsk)
-		except:
+		except KeyError:
 			uids[tsk.uid()]=[tsk]
 	for g in self.groups:
 		for tg in g:
@@ -31,7 +29,7 @@ def check_same_targets(self):
 	for(k,v)in mp.items():
 		if len(v)>1:
 			dupe=True
-			msg='* Node %r is created by more than once%s. The task generators are:'%(k,Logs.verbose==1 and" (full message on 'waf -v -v')"or"")
+			msg='* Node %r is created more than once%s. The task generators are:'%(k,Logs.verbose==1 and" (full message on 'waf -v -v')"or"")
 			Logs.error(msg)
 			for x in v:
 				if Logs.verbose>1:
@@ -41,7 +39,7 @@ def check_same_targets(self):
 	if not dupe:
 		for(k,v)in uids.items():
 			if len(v)>1:
-				Logs.error('* Several tasks use the same identifier. Please check the information on\n   http://waf.googlecode.com/git/docs/apidocs/Task.html#waflib.Task.Task.uid')
+				Logs.error('* Several tasks use the same identifier. Please check the information on\n   http://docs.waf.googlecode.com/git/apidocs_16/Task.html#waflib.Task.Task.uid')
 				for tsk in v:
 					Logs.error('  - object %r (%r) defined in %r'%(tsk.__class__.__name__,tsk,tsk.generator))
 def check_invalid_constraints(self):
@@ -70,6 +68,8 @@ def replace(m):
 		ret=oldcall(self,*k,**kw)
 		for x in typos:
 			if x in kw:
+				if x=='iscopy'and'subst'in getattr(self,'features',''):
+					continue
 				err=True
 				Logs.error('Fix the typo %r -> %r on %r'%(x,typos[x],ret))
 		return ret
@@ -108,7 +108,7 @@ def enhance_lib():
 				Logs.error('%r features is probably missing %r'%(self,x))
 	TaskGen.feature('*')(check_err_features)
 	def check_err_order(self):
-		if not hasattr(self,'rule'):
+		if not hasattr(self,'rule')and not'subst'in Utils.to_list(self.features):
 			for x in('before','after','ext_in','ext_out'):
 				if hasattr(self,x):
 					Logs.warn('Erroneous order constraint %r on non-rule based task generator %r'%(x,self))
@@ -116,7 +116,7 @@ def enhance_lib():
 			for x in('before','after'):
 				for y in self.to_list(getattr(self,x,[])):
 					if not Task.classes.get(y,None):
-						Logs.error('Erroneous order constraint %s=%r on %r'%(x,y,self))
+						Logs.error('Erroneous order constraint %s=%r on %r (no such class)'%(x,y,self))
 	TaskGen.feature('*')(check_err_order)
 	def check_compile(self):
 		check_invalid_constraints(self)

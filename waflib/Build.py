@@ -3,8 +3,10 @@
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
 import os,sys,errno,re,shutil
-try:import cPickle
-except:import pickle as cPickle
+try:
+	import cPickle
+except ImportError:
+	import pickle as cPickle
 from waflib import Runner,TaskGen,Utils,ConfigSet,Task,Logs,Options,Context,Errors
 import waflib.Node
 CACHE_DIR='c4che'
@@ -58,6 +60,12 @@ class BuildContext(Context.Context):
 		self.task_gen_cache_names={}
 		self.add_to_group(ret,group=kw.get('group',None))
 		return ret
+	def rule(self,*k,**kw):
+		def f(rule):
+			ret=self(*k,**kw)
+			ret.rule=rule
+			return ret
+		return f
 	def __copy__(self):
 		raise Errors.WafError('build contexts are not supposed to be copied')
 	def install_files(self,*k,**kw):
@@ -130,7 +138,7 @@ class BuildContext(Context.Context):
 			try:
 				f=open(dbfn,'rb')
 			except(IOError,EOFError):
-				Logs.debug('build: could not load the build cache %s (missing)'%dbfn)
+				Logs.debug('build: Could not load the build cache %s (missing)'%dbfn)
 			else:
 				try:
 					waflib.Node.pickle_lock.acquire()
@@ -138,7 +146,7 @@ class BuildContext(Context.Context):
 					try:
 						data=cPickle.load(f)
 					except Exception ,e:
-						Logs.debug('build: could not pickle the build cache %s: %r'%(dbfn,e))
+						Logs.debug('build: Could not pickle the build cache %s: %r'%(dbfn,e))
 					else:
 						for x in SAVED_ATTRS:
 							setattr(self,x,data[x])
@@ -159,7 +167,7 @@ class BuildContext(Context.Context):
 			f=None
 			try:
 				f=open(db+'.tmp','wb')
-				cPickle.dump(data,f)
+				cPickle.dump(data,f,-1)
 			finally:
 				if f:
 					f.close()
@@ -203,13 +211,18 @@ class BuildContext(Context.Context):
 		self.all_envs[self.variant]=val
 	env=property(get_env,set_env)
 	def add_manual_dependency(self,path,value):
+		if path is None:
+			raise ValueError('Invalid input')
 		if isinstance(path,waflib.Node.Node):
 			node=path
 		elif os.path.isabs(path):
 			node=self.root.find_resource(path)
 		else:
 			node=self.path.find_resource(path)
-		self.deps_man[id(node)].append(value)
+		if isinstance(value,list):
+			self.deps_man[id(node)].extend(value)
+		else:
+			self.deps_man[id(node)].append(value)
 	def launch_node(self):
 		try:
 			return self.p_ln
@@ -347,6 +360,11 @@ class BuildContext(Context.Context):
 			elif m==min_grp:
 				to_post.append(tg)
 		return(min_grp,to_post)
+	def get_all_task_gen(self):
+		lst=[]
+		for g in self.groups:
+			lst.extend(g)
+		return lst
 	def post_group(self):
 		if self.targets=='*':
 			for tg in self.groups[self.cur]:
@@ -370,6 +388,12 @@ class BuildContext(Context.Context):
 					tg.post()
 		else:
 			ln=self.launch_node()
+			if ln.is_child_of(self.bldnode):
+				Logs.warn('Building from the build directory, forcing --targets=*')
+				ln=self.srcnode
+			elif not ln.is_child_of(self.srcnode):
+				Logs.warn('CWD %s is not under %s, forcing --targets=* (run distclean?)'%(ln.abspath(),self.srcnode.abspath()))
+				ln=self.srcnode
 			for tg in self.groups[self.cur]:
 				try:
 					f=tg.post
@@ -381,10 +405,10 @@ class BuildContext(Context.Context):
 	def get_tasks_group(self,idx):
 		tasks=[]
 		for tg in self.groups[idx]:
-			if isinstance(tg,Task.TaskBase):
-				tasks.append(tg)
-			else:
+			try:
 				tasks.extend(tg.tasks)
+			except AttributeError:
+				tasks.append(tg)
 		return tasks
 	def get_build_iterator(self):
 		self.cur=0
@@ -411,6 +435,9 @@ class BuildContext(Context.Context):
 			yield[]
 class inst(Task.Task):
 	color='CYAN'
+	def uid(self):
+		lst=[self.dest,self.path]+self.source
+		return Utils.h_list(repr(lst))
 	def post(self):
 		buf=[]
 		for x in self.source:
@@ -429,7 +456,7 @@ class inst(Task.Task):
 						if y:
 							break
 					else:
-						raise Errors.WafError('could not find %r in %r'%(x,self.path))
+						raise Errors.WafError('Could not find %r in %r'%(x,self.path))
 			buf.append(y)
 		self.inputs=buf
 	def runnable_status(self):
@@ -583,7 +610,7 @@ class UninstallContext(InstallContext):
 					self.uninstall_error=True
 					Logs.warn('build: some files could not be uninstalled (retry with -vv to list them)')
 				if Logs.verbose>1:
-					Logs.warn('could not remove %s (error code %r)'%(e.filename,e.errno))
+					Logs.warn('Could not remove %s (error code %r)'%(e.filename,e.errno))
 		while tgt:
 			tgt=os.path.dirname(tgt)
 			try:
@@ -628,7 +655,7 @@ class CleanContext(BuildContext):
 		Logs.debug('build: clean called')
 		if self.bldnode!=self.srcnode:
 			lst=[self.root.find_or_declare(f)for f in self.env[CFG_FILES]]
-			for n in self.bldnode.ant_glob('**/*',excl='lock* *conf_check_*/** config.log c4che/*',quiet=True):
+			for n in self.bldnode.ant_glob('**/*',excl='.lock* *conf_check_*/** config.log c4che/*',quiet=True):
 				if n in lst:
 					continue
 				n.delete()
@@ -655,7 +682,7 @@ class ListContext(BuildContext):
 					f()
 		try:
 			self.get_tgen_by_name('')
-		except:
+		except Exception:
 			pass
 		lst=list(self.task_gen_cache_names.keys())
 		lst.sort()
@@ -672,8 +699,13 @@ class StepContext(BuildContext):
 			Logs.warn('Add a pattern for the debug build, for example "waf step --files=main.c,app"')
 			BuildContext.compile(self)
 			return
+		targets=None
+		if self.targets and self.targets!='*':
+			targets=self.targets.split(',')
 		for g in self.groups:
 			for tg in g:
+				if targets and tg.name not in targets:
+					continue
 				try:
 					f=tg.post
 				except AttributeError:

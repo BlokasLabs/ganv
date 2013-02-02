@@ -4,6 +4,7 @@
 
 from waflib import Utils
 from waflib.Configure import conf
+@conf
 def d_platform_flags(self):
 	v=self.env
 	if not v.DEST_OS:
@@ -39,9 +40,8 @@ version(D_Version2) {
 	}
 }
 '''
-def check_dlibrary(self):
-	ret=self.check_cc(features='d dprogram',fragment=DLIB,compile_filename='test.d',execute=True,define_ret=True)
-	self.env.DLIBRARY=ret.strip()
-
-conf(d_platform_flags)
-conf(check_dlibrary)
+@conf
+def check_dlibrary(self,execute=True):
+	ret=self.check_cc(features='d dprogram',fragment=DLIB,compile_filename='test.d',execute=execute,define_ret=True)
+	if execute:
+		self.env.DLIBRARY=ret.strip()

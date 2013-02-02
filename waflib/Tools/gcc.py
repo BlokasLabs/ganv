@@ -6,12 +6,14 @@ import os,sys
 from waflib import Configure,Options,Utils
 from waflib.Tools import ccroot,ar
 from waflib.Configure import conf
+@conf
 def find_gcc(conf):
 	cc=conf.find_program(['gcc','cc'],var='CC')
 	cc=conf.cmd_to_list(cc)
 	conf.get_cc_version(cc,gcc=True)
 	conf.env.CC_NAME='gcc'
 	conf.env.CC=cc
+@conf
 def gcc_common_flags(conf):
 	v=conf.env
 	v['CC_SRC_F']=[]
@@ -38,6 +40,7 @@ def gcc_common_flags(conf):
 	v['LINKFLAGS_MACBUNDLE']=['-bundle','-undefined','dynamic_lookup']
 	v['CFLAGS_MACBUNDLE']=['-fPIC']
 	v['macbundle_PATTERN']='%s.bundle'
+@conf
 def gcc_modifier_win32(conf):
 	v=conf.env
 	v['cprogram_PATTERN']='%s.exe'
@@ -45,14 +48,15 @@ def gcc_modifier_win32(conf):
 	v['implib_PATTERN']='lib%s.dll.a'
 	v['IMPLIB_ST']='-Wl,--out-implib,%s'
 	v['CFLAGS_cshlib']=[]
-	v.append_value('CFLAGS_cshlib',['-DDLL_EXPORT'])
 	v.append_value('LINKFLAGS',['-Wl,--enable-auto-import'])
+@conf
 def gcc_modifier_cygwin(conf):
 	gcc_modifier_win32(conf)
 	v=conf.env
 	v['cshlib_PATTERN']='cyg%s.dll'
 	v.append_value('LINKFLAGS_cshlib',['-Wl,--enable-auto-image-base'])
 	v['CFLAGS_cshlib']=[]
+@conf
 def gcc_modifier_darwin(conf):
 	v=conf.env
 	v['CFLAGS_cshlib']=['-fPIC','-compatibility_version','1','-current_version','1']
@@ -65,16 +69,20 @@ def gcc_modifier_darwin(conf):
 	v['SHLIB_MARKER']=[]
 	v['STLIB_MARKER']=[]
 	v['SONAME_ST']=[]
+@conf
 def gcc_modifier_aix(conf):
 	v=conf.env
 	v['LINKFLAGS_cprogram']=['-Wl,-brtl']
 	v['LINKFLAGS_cshlib']=['-shared','-Wl,-brtl,-bexpfull']
 	v['SHLIB_MARKER']=[]
+@conf
 def gcc_modifier_hpux(conf):
 	v=conf.env
 	v['SHLIB_MARKER']=[]
+	v['STLIB_MARKER']='-Bstatic'
 	v['CFLAGS_cshlib']=['-fPIC','-DPIC']
 	v['cshlib_PATTERN']='lib%s.sl'
+@conf
 def gcc_modifier_platform(conf):
 	gcc_modifier_func=getattr(conf,'gcc_modifier_'+conf.env.DEST_OS,None)
 	if gcc_modifier_func:
@@ -87,12 +95,3 @@ def configure(conf):
 	conf.cc_load_tools()
 	conf.cc_add_flags()
 	conf.link_add_flags()
-
-conf(find_gcc)
-conf(gcc_common_flags)
-conf(gcc_modifier_win32)
-conf(gcc_modifier_cygwin)
-conf(gcc_modifier_darwin)
-conf(gcc_modifier_aix)
-conf(gcc_modifier_hpux)
-conf(gcc_modifier_platform)

@@ -4,6 +4,7 @@
 
 from waflib.TaskGen import extension
 from waflib import Task,Utils
+@extension('.lua')
 def add_lua(self,node):
 	tsk=self.create_task('luac',node,node.change_ext('.luac'))
 	inst_to=getattr(self,'install_path',self.env.LUADIR and'${LUADIR}'or None)
@@ -15,5 +16,3 @@ class luac(Task.Task):
 	color='PINK'
 def configure(conf):
 	conf.find_program('luac',var='LUAC')
-
-extension('.lua')(add_lua)

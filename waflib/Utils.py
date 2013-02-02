@@ -3,13 +3,7 @@
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
 import os,sys,errno,traceback,inspect,re,shutil,datetime,gc
-try:
-	import subprocess
-except:
-	try:
-		import waflib.extras.subprocess as subprocess
-	except:
-		print("The subprocess module is missing (python2.3?):\n try calling 'waf update --files=subprocess'\n or add a copy of subprocess.py to the python libraries")
+import subprocess
 try:
 	from collections import deque
 except ImportError:
@@ -18,26 +12,26 @@ except ImportError:
 			return self.pop(0)
 try:
 	import _winreg as winreg
-except:
+except ImportError:
 	try:
 		import winreg
-	except:
+	except ImportError:
 		winreg=None
 from waflib import Errors
 try:
 	from collections import UserDict
-except:
+except ImportError:
 	from UserDict import UserDict
 try:
 	from hashlib import md5
-except:
+except ImportError:
 	try:
 		from md5 import md5
-	except:
+	except ImportError:
 		pass
 try:
 	import threading
-except:
+except ImportError:
 	class threading(object):
 		pass
 	class Lock(object):
@@ -53,7 +47,7 @@ else:
 			run_old(*args,**kwargs)
 		except(KeyboardInterrupt,SystemExit):
 			raise
-		except:
+		except Exception:
 			sys.excepthook(*sys.exc_info())
 	threading.Thread.run=run
 SIG_NIL='iluvcuteoverload'
@@ -79,26 +73,108 @@ is_win32=sys.platform in('win32','cli')
 indicator='\x1b[K%s%s%s\r'
 if is_win32 and'NOCOLOR'in os.environ:
 	indicator='%s%s%s\r'
-def readf(fname,m='r'):
+def readf(fname,m='r',encoding='ISO8859-1'):
+	if sys.hexversion>0x3000000 and not'b'in m:
+		m+='b'
+		f=open(fname,m)
+		try:
+			txt=f.read()
+		finally:
+			f.close()
+		txt=txt.decode(encoding)
+	else:
+		f=open(fname,m)
+		try:
+			txt=f.read()
+		finally:
+			f.close()
+	return txt
+def writef(fname,data,m='w',encoding='ISO8859-1'):
+	if sys.hexversion>0x3000000 and not'b'in m:
+		data=data.encode(encoding)
+		m+='b'
 	f=open(fname,m)
 	try:
-		txt=f.read()
+		f.write(data)
 	finally:
 		f.close()
-	return txt
-def h_file(filename):
-	f=open(filename,'rb')
+def h_file(fname):
+	f=open(fname,'rb')
 	m=md5()
 	try:
-		while filename:
-			filename=f.read(100000)
-			m.update(filename)
+		while fname:
+			fname=f.read(200000)
+			m.update(fname)
 	finally:
 		f.close()
 	return m.digest()
+if hasattr(os,'O_NOINHERIT'):
+	def readf_win32(f,m='r',encoding='ISO8859-1'):
+		flags=os.O_NOINHERIT|os.O_RDONLY
+		if'b'in m:
+			flags|=os.O_BINARY
+		if'+'in m:
+			flags|=os.O_RDWR
+		try:
+			fd=os.open(f,flags)
+		except OSError:
+			raise IOError('Cannot read from %r'%f)
+		if sys.hexversion>0x3000000 and not'b'in m:
+			m+='b'
+			f=open(f,m)
+			try:
+				txt=f.read()
+			finally:
+				f.close()
+			txt=txt.decode(encoding)
+		else:
+			f=os.fdopen(fd,m)
+			try:
+				txt=f.read()
+			finally:
+				f.close()
+		return txt
+	def writef_win32(f,data,m='w',encoding='ISO8859-1'):
+		if sys.hexversion>0x3000000 and not'b'in m:
+			data=data.encode(encoding)
+			m+='b'
+		flags=os.O_CREAT|os.O_TRUNC|os.O_WRONLY|os.O_NOINHERIT
+		if'b'in m:
+			flags|=os.O_BINARY
+		if'+'in m:
+			flags|=os.O_RDWR
+		try:
+			fd=os.open(f,flags)
+		except OSError:
+			raise IOError('Cannot write to %r'%f)
+		f=os.fdopen(fd,m)
+		try:
+			f.write(data)
+		finally:
+			f.close()
+	def h_file_win32(fname):
+		try:
+			fd=os.open(fname,os.O_BINARY|os.O_RDONLY|os.O_NOINHERIT)
+		except OSError:
+			raise IOError('Cannot read from %r'%fname)
+		f=os.fdopen(fd,'rb')
+		m=md5()
+		try:
+			while fname:
+				fname=f.read(200000)
+				m.update(fname)
+		finally:
+			f.close()
+		return m.digest()
+	readf_old=readf
+	writef_old=writef
+	h_file_old=h_file
+	readf=readf_win32
+	writef=writef_win32
+	h_file=h_file_win32
 try:
 	x=''.encode('hex')
-except:
+except LookupError:
 	import binascii
 	def to_hex(s):
 		ret=binascii.hexlify(s)
@@ -120,18 +196,18 @@ if is_win32:
 		if not s:
 			try:
 				import ctypes
-			except:
+			except ImportError:
 				return[x+':\\'for x in list('ABCDEFGHIJKLMNOPQRSTUVWXYZ')]
 			else:
 				dlen=4
 				maxdrives=26
 				buf=ctypes.create_string_buffer(maxdrives*dlen)
-				ndrives=ctypes.windll.kernel32.GetLogicalDriveStringsA(maxdrives,ctypes.byref(buf))
-				return[buf.raw[4*i:4*i+3].decode('ascii')for i in range(int(ndrives/dlen))]
+				ndrives=ctypes.windll.kernel32.GetLogicalDriveStringsA(maxdrives*dlen,ctypes.byref(buf))
+				return[str(buf.raw[4*i:4*i+2].decode('ascii'))for i in range(int(ndrives/dlen))]
 		if len(s)==2 and s[1]==":":
 			s+=os.sep
 		if not os.path.isdir(s):
-			e=OSError()
+			e=OSError('%s is not a directory'%s)
 			e.errno=errno.ENOENT
 			raise e
 		return os.listdir(s)

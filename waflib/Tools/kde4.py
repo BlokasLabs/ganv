@@ -5,6 +5,7 @@
 import os,sys,re
 from waflib import Options,TaskGen,Task,Utils
 from waflib.TaskGen import feature,after_method
+@feature('msgfmt')
 def apply_msgfmt(self):
 	for lang in self.to_list(self.langs):
 		node=self.path.find_resource(lang+'.po')
@@ -41,9 +42,7 @@ def configure(self):
 	self.env['LIB_KIO']=['kio']
 	self.env['LIB_KHTML']=['khtml']
 	self.env['LIB_KPARTS']=['kparts']
-	self.env['LIBPATH_KDECORE']=[self.env['KDE4_LIB_INSTALL_DIR']]
+	self.env['LIBPATH_KDECORE']=[os.path.join(self.env.KDE4_LIB_INSTALL_DIR,'kde4','devel'),self.env.KDE4_LIB_INSTALL_DIR]
 	self.env['INCLUDES_KDECORE']=[self.env['KDE4_INCLUDE_INSTALL_DIR']]
 	self.env.append_value('INCLUDES_KDECORE',[self.env['KDE4_INCLUDE_INSTALL_DIR']+os.sep+'KDE'])
 	self.find_program('msgfmt',var='MSGFMT')
-
-feature('msgfmt')(apply_msgfmt)

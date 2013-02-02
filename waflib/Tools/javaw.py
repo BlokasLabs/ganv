@@ -2,11 +2,9 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 import os,re,tempfile,shutil
-from waflib.Configure import conf
 from waflib import TaskGen,Task,Utils,Options,Build,Errors,Node,Logs
+from waflib.Configure import conf
 from waflib.TaskGen import feature,before_method,after_method
 from waflib.Tools import ccroot
 ccroot.USELIB_VARS['javac']=set(['CLASSPATH','JAVACFLAGS'])
@@ -31,6 +29,8 @@ public class Test {
 	}
 }
 '''
+@feature('javac')
+@before_method('process_source')
 def apply_java(self):
 	Utils.def_attrs(self,jarname='',classpath='',sourcepath='.',srcdir='.',jar_mf_attributes={},jar_mf_classpath=[])
 	nodes_lst=[]
@@ -66,6 +66,8 @@ def apply_java(self):
 		names=[x.srcpath()for x in tsk.srcdir]
 	if names:
 		tsk.env.append_value('JAVACFLAGS',['-sourcepath',names])
+@feature('javac')
+@after_method('apply_java')
 def use_javac_files(self):
 	lst=[]
 	self.uselib=self.to_list(getattr(self,'uselib',[]))
@@ -74,7 +76,7 @@ def use_javac_files(self):
 	for x in names:
 		try:
 			y=get(x)
-		except:
+		except Exception:
 			self.uselib.append(x)
 		else:
 			y.post()
@@ -82,10 +84,15 @@ def use_javac_files(self):
 			self.javac_task.set_run_after(y.jar_task)
 	if lst:
 		self.env.append_value('CLASSPATH',lst)
+@feature('javac')
+@after_method('apply_java','propagate_uselib_vars','use_javac_files')
 def set_classpath(self):
 	self.env.append_value('CLASSPATH',getattr(self,'classpath',[]))
 	for x in self.tasks:
 		x.env.CLASSPATH=os.pathsep.join(self.env.CLASSPATH)+os.pathsep
+@feature('jar')
+@after_method('apply_java','use_javac_files')
+@before_method('process_source')
 def jar_files(self):
 	destfile=getattr(self,'destfile','test.jar')
 	jaropts=getattr(self,'jaropts',[])
@@ -119,6 +126,8 @@ def jar_files(self):
 	tsk.env['JARCREATE']=jarcreate
 	if getattr(self,'javac_task',None):
 		tsk.set_run_after(self.javac_task)
+@feature('jar')
+@after_method('jar_files')
 def use_jar_files(self):
 	lst=[]
 	self.uselib=self.to_list(getattr(self,'uselib',[]))
@@ -127,7 +136,7 @@ def use_jar_files(self):
 	for x in names:
 		try:
 			y=get(x)
-		except:
+		except Exception:
 			self.uselib.append(x)
 		else:
 			y.post()
@@ -143,7 +152,7 @@ class jar_create(Task.Task):
 			global JAR_RE
 			try:
 				self.inputs=[x for x in self.basedir.ant_glob(JAR_RE,remove=False)if id(x)!=id(self.outputs[0])]
-			except:
+			except Exception:
 				raise Errors.WafError('Could not find the basedir %r for %r'%(self.basedir,self))
 		return super(jar_create,self).runnable_status()
 class javac(Task.Task):
@@ -199,13 +208,50 @@ class javac(Task.Task):
 		for n in self.generator.outdir.ant_glob('**/*.class'):
 			n.sig=Utils.h_file(n.abspath())
 		self.generator.bld.task_sigs[self.uid()]=self.cache_sig
+@feature('javadoc')
+@after_method('process_rule')
+def create_javadoc(self):
+	tsk=self.create_task('javadoc')
+	tsk.classpath=getattr(self,'classpath',[])
+	self.javadoc_package=Utils.to_list(self.javadoc_package)
+	if not isinstance(self.javadoc_output,Node.Node):
+		self.javadoc_output=self.bld.path.find_or_declare(self.javadoc_output)
+class javadoc(Task.Task):
+	color='BLUE'
+	def __str__(self):
+		return'%s: %s -> %s\n'%(self.__class__.__name__,self.generator.srcdir,self.generator.javadoc_output)
+	def run(self):
+		env=self.env
+		bld=self.generator.bld
+		wd=bld.bldnode.abspath()
+		srcpath=self.generator.path.abspath()+os.sep+self.generator.srcdir
+		srcpath+=os.pathsep
+		srcpath+=self.generator.path.get_bld().abspath()+os.sep+self.generator.srcdir
+		classpath=env.CLASSPATH
+		classpath+=os.pathsep
+		classpath+=os.pathsep.join(self.classpath)
+		classpath="".join(classpath)
+		self.last_cmd=lst=[]
+		lst.extend(Utils.to_list(env['JAVADOC']))
+		lst.extend(['-d',self.generator.javadoc_output.abspath()])
+		lst.extend(['-sourcepath',srcpath])
+		lst.extend(['-classpath',classpath])
+		lst.extend(['-subpackages'])
+		lst.extend(self.generator.javadoc_package)
+		lst=[x for x in lst if x]
+		self.generator.bld.cmd_and_log(lst,cwd=wd,env=env.env or None,quiet=0)
+	def post_run(self):
+		nodes=self.generator.javadoc_output.ant_glob('**')
+		for x in nodes:
+			x.sig=Utils.h_file(x.abspath())
+		self.generator.bld.task_sigs[self.uid()]=self.cache_sig
 def configure(self):
 	java_path=self.environ['PATH'].split(os.pathsep)
 	v=self.env
 	if'JAVA_HOME'in self.environ:
 		java_path=[os.path.join(self.environ['JAVA_HOME'],'bin')]+java_path
 		self.env['JAVA_HOME']=[self.environ['JAVA_HOME']]
-	for x in'javac java jar'.split():
+	for x in'javac java jar javadoc'.split():
 		self.find_program(x,var=x.upper(),path_list=java_path)
 		self.env[x.upper()]=self.cmd_to_list(self.env[x.upper()])
 	if'CLASSPATH'in self.environ:
@@ -214,6 +260,7 @@ def configure(self):
 	if not v['JAVAC']:self.fatal('javac is required for compiling java classes')
 	v['JARCREATE']='cf'
 	v['JAVACFLAGS']=[]
+@conf
 def check_java_class(self,classname,with_classpath=None):
 	javatestdir='.waf-javatest'
 	classpath=javatestdir
@@ -233,6 +280,7 @@ def check_java_class(self,classname,with_classpath=None):
 	self.msg('Checking for java class %s'%classname,not found)
 	shutil.rmtree(javatestdir,True)
 	return found
+@conf
 def check_jni_headers(conf):
 	if not conf.env.CC_NAME and not conf.env.CXX_NAME:
 		conf.fatal('load a compiler first (gcc, g++, ..)')
@@ -240,6 +288,8 @@ def check_jni_headers(conf):
 		conf.fatal('set JAVA_HOME in the system environment')
 	javaHome=conf.env['JAVA_HOME'][0]
 	dir=conf.root.find_dir(conf.env.JAVA_HOME[0]+'/include')
+	if dir is None:
+		dir=conf.root.find_dir(conf.env.JAVA_HOME[0]+'/../Headers')
 	if dir is None:
 		conf.fatal('JAVA_HOME does not seem to be set properly')
 	f=dir.ant_glob('**/(jni|jni_md).h')
@@ -253,23 +303,9 @@ def check_jni_headers(conf):
 	for d in libDirs:
 		try:
 			conf.check(header_name='jni.h',define_name='HAVE_JNI_H',lib='jvm',libpath=d,includes=incDirs,uselib_store='JAVA',uselib='JAVA')
-		except:
+		except Exception:
 			pass
 		else:
 			break
 	else:
 		conf.fatal('could not find lib jvm in %r (see config.log)'%libDirs)
-
-feature('javac')(apply_java)
-before_method('process_source')(apply_java)
-feature('javac')(use_javac_files)
-after_method('apply_java')(use_javac_files)
-feature('javac')(set_classpath)
-after_method('apply_java','propagate_uselib_vars','use_javac_files')(set_classpath)
-feature('jar')(jar_files)
-after_method('apply_java','use_javac_files')(jar_files)
-before_method('process_source')(jar_files)
-feature('jar')(use_jar_files)
-after_method('jar_files')(use_jar_files)
-conf(check_java_class)
-conf(check_jni_headers)
