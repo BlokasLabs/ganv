@@ -1,1 +1,4 @@
-# Sources are taken from http://svn.drobilla.net/lad/trunk/ganv/
+version=3
+opts="uversionmangle=s/-/./,dversionmangle=s/~dfsg.*//" \
+http://download.drobilla.net/ganv-(.*)\.tar\.bz2 \
+	debian sh debian/repack.stub

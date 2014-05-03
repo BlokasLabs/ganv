@@ -25,7 +25,7 @@ class utest(Task.Task):
 		return ret
 	def run(self):
 		filename=self.inputs[0].abspath()
-		self.ut_exec=getattr(self,'ut_exec',[filename])
+		self.ut_exec=getattr(self.generator,'ut_exec',[filename])
 		if getattr(self.generator,'ut_fun',None):
 			self.generator.ut_fun(self)
 		try:
@@ -36,7 +36,9 @@ class utest(Task.Task):
 			for g in self.generator.bld.groups:
 				for tg in g:
 					if getattr(tg,'link_task',None):
-						lst.append(tg.link_task.outputs[0].parent.abspath())
+						s=tg.link_task.outputs[0].parent.abspath()
+						if s not in lst:
+							lst.append(s)
 			def add_path(dct,path,var):
 				dct[var]=os.pathsep.join(Utils.to_list(path)+[os.environ.get(var,'')])
 			if Utils.is_win32:

@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -18,7 +18,6 @@
 
 #include <cairo.h>
 
-#include "ganv/canvas-base.h"
 #include "ganv/canvas.h"
 #include "ganv/edge.h"
 #include "ganv/node.h"
@@ -89,11 +88,11 @@ ganv_edge_destroy(GtkObject* object)
 	g_return_if_fail(GANV_IS_EDGE(object));
 
 	GanvEdge*   edge   = GANV_EDGE(object);
-	GanvCanvas* canvas = GANV_CANVAS(edge->item.canvas);
+	GanvCanvas* canvas = GANV_CANVAS(edge->item.impl->canvas);
 	if (canvas && !edge->impl->ghost) {
-		edge->item.canvas = NULL;
+		edge->item.impl->canvas = NULL;
 	}
-	edge->item.parent = NULL;
+	edge->item.impl->parent = NULL;
 
 	if (GTK_OBJECT_CLASS(parent_class)->destroy) {
 		(*GTK_OBJECT_CLASS(parent_class)->destroy)(object);
@@ -164,9 +163,10 @@ ganv_edge_get_property(GObject*    object,
 }
 
 void
-ganv_edge_request_redraw(GanvCanvasBase*       canvas,
+ganv_edge_request_redraw(GanvItem*             item,
                          const GanvEdgeCoords* coords)
 {
+	GanvCanvas* canvas = item->impl->canvas;
 	const double w = coords->width;
 	if (coords->curved) {
 		const double src_x  = coords->x1;
@@ -184,17 +184,17 @@ ganv_edge_request_redraw(GanvCanvasBase*       canvas,
 		const double r1y1 = MIN(MIN(src_y, join_y), src_y1);
 		const double r1x2 = MAX(MAX(src_x, join_x), src_x1);
 		const double r1y2 = MAX(MAX(src_y, join_y), src_y1);
-		ganv_canvas_base_request_redraw(canvas,
-		                                r1x1 - w, r1y1 - w,
-		                                r1x2 + w, r1y2 + w);
+		ganv_canvas_request_redraw_w(canvas,
+		                             r1x1 - w, r1y1 - w,
+		                             r1x2 + w, r1y2 + w);
 
 		const double r2x1 = MIN(MIN(dst_x, join_x), dst_x1);
 		const double r2y1 = MIN(MIN(dst_y, join_y), dst_y1);
 		const double r2x2 = MAX(MAX(dst_x, join_x), dst_x1);
 		const double r2y2 = MAX(MAX(dst_y, join_y), dst_y1);
-		ganv_canvas_base_request_redraw(canvas,
-		                                r2x1 - w, r2y1 - w,
-		                                r2x2 + w, r2y2 + w);
+		ganv_canvas_request_redraw_w(canvas,
+		                             r2x1 - w, r2y1 - w,
+		                             r2x2 + w, r2y2 + w);
 
 	} else {
 		const double x1 = MIN(coords->x1, coords->x2);
@@ -202,13 +202,13 @@ ganv_edge_request_redraw(GanvCanvasBase*       canvas,
 		const double x2 = MAX(coords->x1, coords->x2);
 		const double y2 = MAX(coords->y1, coords->y2);
 
-		ganv_canvas_base_request_redraw(canvas,
-		                                x1 - w, y1 - w,
-		                                x2 + w, y2 + w);
+		ganv_canvas_request_redraw_w(canvas,
+		                             x1 - w, y1 - w,
+		                             x2 + w, y2 + w);
 	}
 
 	if (coords->handle_radius > 0.0) {
-		ganv_canvas_base_request_redraw(
+		ganv_canvas_request_redraw_w(
 			canvas,
 			coords->handle_x - coords->handle_radius - w,
 			coords->handle_y - coords->handle_radius - w,
@@ -217,7 +217,7 @@ ganv_edge_request_redraw(GanvCanvasBase*       canvas,
 	}
 
 	if (coords->arrowhead) {
-		ganv_canvas_base_request_redraw(
+		ganv_canvas_request_redraw_w(
 			canvas,
 			coords->x2 - ARROW_DEPTH,
 			coords->y2 - ARROW_BREADTH,
@@ -249,6 +249,33 @@ ganv_edge_bounds(GanvItem* item,
 	}
 }
 
+void
+ganv_edge_get_coords(const GanvEdge* edge, GanvEdgeCoords* coords)
+{
+	GanvEdgeImpl* impl = edge->impl;
+
+	GANV_NODE_GET_CLASS(impl->tail)->tail_vector(
+		impl->tail, impl->head,
+		&coords->x1, &coords->y1, &coords->cx1, &coords->cy1);
+	GANV_NODE_GET_CLASS(impl->head)->head_vector(
+		impl->head, impl->tail,
+		&coords->x2, &coords->y2, &coords->cx2, &coords->cy2);
+
+	const double dx = coords->x2 - coords->x1;
+	const double dy = coords->y2 - coords->y1;
+
+	coords->handle_x = coords->x1 + (dx / 2.0);
+	coords->handle_y = coords->y1 + (dy / 2.0);
+
+	const double abs_dx = fabs(dx);
+	const double abs_dy = fabs(dy);
+
+	coords->cx1 = coords->x1 + (coords->cx1 * (abs_dx / 4.0));
+	coords->cy1 = coords->y1 + (coords->cy1 * (abs_dy / 4.0));
+	coords->cx2 = coords->x2 + (coords->cx2 * (abs_dx / 4.0));
+	coords->cy2 = coords->y2 + (coords->cy2 * (abs_dy / 4.0));
+}
+
 static void
 ganv_edge_update(GanvItem* item, int flags)
 {
@@ -260,26 +287,10 @@ ganv_edge_update(GanvItem* item, int flags)
 	}
 
 	// Request redraw of old location
-	ganv_edge_request_redraw(item->canvas, &impl->old_coords);
+	ganv_edge_request_redraw(item, &impl->old_coords);
 
 	// Calculate new coordinates from tail and head
-	GanvEdgeCoords* coords = &impl->coords;
-	GANV_NODE_GET_CLASS(impl->tail)->tail_vector(
-		impl->tail, impl->head,
-		&coords->x1, &coords->y1, &coords->cx1, &coords->cy1);
-	GANV_NODE_GET_CLASS(impl->head)->head_vector(
-		impl->head, impl->tail,
-		&coords->x2, &coords->y2, &coords->cx2, &coords->cy2);
-
-	const double dx = coords->x2 - coords->x1;
-	const double dy = coords->y2 - coords->y1;
-	coords->handle_x = coords->x1 + (dx / 2.0);
-	coords->handle_y = coords->y1 + (dy / 2.0);
-
-	coords->cx1 = coords->x1 + (coords->cx1 * (ceil(fabs(dx)) / 4.0));
-	coords->cy1 = coords->y1 + (coords->cy1 * (ceil(fabs(dy)) / 4.0));
-	coords->cx2 = coords->x2 + (coords->cx2 * (ceil(fabs(dx)) / 4.0));
-	coords->cy2 = coords->y2 + (coords->cy2 * (ceil(fabs(dy)) / 4.0));
+	ganv_edge_get_coords(edge, &impl->coords);
 
 	// Update old coordinates
 	impl->old_coords = impl->coords;
@@ -296,19 +307,20 @@ ganv_edge_update(GanvItem* item, int flags)
 		y2 += 1.0;
 	}
 
-	// Update item canvas coordinates
-	ganv_canvas_base_w2c_d(GANV_CANVAS_BASE(item->canvas), x1, y1, &item->x1, &item->y1);
-	ganv_canvas_base_w2c_d(GANV_CANVAS_BASE(item->canvas), x2, y2, &item->x2, &item->y2);
+	// Update world-relative bounding box
+	item->impl->x1 = x1;
+	item->impl->y1 = y1;
+	item->impl->x2 = x2;
+	item->impl->y2 = y2;
+	ganv_item_i2w_pair(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
 
 	// Request redraw of new location
-	ganv_edge_request_redraw(item->canvas, &impl->coords);
+	ganv_edge_request_redraw(item, &impl->coords);
 }
 
 static void
 ganv_edge_draw(GanvItem* item,
-               cairo_t* cr,
-               int x, int y,
-               int width, int height)
+               cairo_t* cr, double cx, double cy, double cw, double ch)
 {
 	GanvEdge*     edge = GANV_EDGE(item);
 	GanvEdgeImpl* impl = edge->impl;
@@ -433,10 +445,7 @@ ganv_edge_draw(GanvItem* item,
 }
 
 static double
-ganv_edge_point(GanvItem* item,
-                double x, double y,
-                int cx, int cy,
-                GanvItem** actual_item)
+ganv_edge_point(GanvItem* item, double x, double y, GanvItem** actual_item)
 {
 	const GanvEdge*       edge = GANV_EDGE(item);
 	const GanvEdgeCoords* coords = &edge->impl->coords;
@@ -610,7 +619,7 @@ ganv_edge_new(GanvCanvas* canvas,
 	va_list args;
 	va_start(args, first_prop_name);
 	ganv_item_construct(&edge->item,
-	                    GANV_ITEM(ganv_canvas_get_root(canvas)),
+	                    GANV_ITEM(ganv_canvas_root(canvas)),
 	                    first_prop_name, args);
 	va_end(args);
 
@@ -629,39 +638,51 @@ ganv_edge_update_location(GanvEdge* edge)
 	ganv_item_request_update(GANV_ITEM(edge));
 }
 
+gboolean
+ganv_edge_get_curved(const GanvEdge* edge)
+{
+	return edge->impl->coords.curved;
+}
+
+void
+ganv_edge_set_curved(GanvEdge* edge, gboolean curved)
+{
+	edge->impl->coords.curved = curved;
+	ganv_edge_request_redraw(GANV_ITEM(edge), &edge->impl->coords);
+}
+
+void
+ganv_edge_set_selected(GanvEdge* edge, gboolean selected)
+{
+	GanvCanvas* canvas = GANV_CANVAS(edge->item.impl->canvas);
+	if (selected) {
+		ganv_canvas_select_edge(canvas, edge);
+	} else {
+		ganv_canvas_unselect_edge(canvas, edge);
+	}
+}
+
 void
 ganv_edge_select(GanvEdge* edge)
 {
-	GanvCanvas* canvas = GANV_CANVAS(edge->item.canvas);
-	ganv_canvas_select_edge(canvas, edge);
+	ganv_edge_set_selected(edge, TRUE);
 }
 
 void
 ganv_edge_unselect(GanvEdge* edge)
 {
-	GanvCanvas* canvas = GANV_CANVAS(edge->item.canvas);
-	ganv_canvas_unselect_edge(canvas, edge);
+	ganv_edge_set_selected(edge, FALSE);
 }
 
 void
-ganv_edge_highlight(GanvEdge* edge)
+ganv_edge_set_highlighted(GanvEdge* edge, gboolean highlighted)
 {
-	edge->impl->highlighted = TRUE;
-	ganv_item_raise(GANV_ITEM(edge));
-	ganv_item_request_update(GANV_ITEM(edge));
+	edge->impl->highlighted = highlighted;
+	ganv_edge_request_redraw(GANV_ITEM(edge), &edge->impl->coords);
 }
 
 void
-ganv_edge_unhighlight(GanvEdge* edge)
-{
-	edge->impl->highlighted = FALSE;
-	ganv_item_lower(GANV_ITEM(edge));
-	ganv_item_request_update(GANV_ITEM(edge));
-}
-
-void
-ganv_edge_tick(GanvEdge* edge,
-               double    seconds)
+ganv_edge_tick(GanvEdge* edge, double seconds)
 {
 	ganv_item_set(GANV_ITEM(edge),
 	              "dash-offset", seconds * 8.0,
@@ -673,7 +694,7 @@ ganv_edge_disconnect(GanvEdge* edge)
 {
 	if (!edge->impl->ghost) {
 		ganv_canvas_disconnect_edge(
-			GANV_CANVAS(edge->item.canvas),
+			GANV_CANVAS(edge->item.impl->canvas),
 			edge);
 	}
 }
@@ -683,7 +704,7 @@ ganv_edge_remove(GanvEdge* edge)
 {
 	if (!edge->impl->ghost) {
 		ganv_canvas_remove_edge(
-			GANV_CANVAS(edge->item.canvas),
+			GANV_CANVAS(edge->item.impl->canvas),
 			edge);
 	}
 }

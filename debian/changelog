@@ -1,3 +1,14 @@
+ganv (1.4.0~dfsg0-1) unstable; urgency=medium
+
+  * Upstream's stable release.
+  * Refresh patches.
+  * Add proper repackaging mechanism to unpack waf.
+  * Refresh debian/copyright.
+  * Install upstream changelog.
+  * Bump Standards.
+
+ -- Alessio Treglia <alessio@debian.org>  Sat, 03 May 2014 18:20:43 +0100
+
 ganv (0~svn5021~dfsg0-2) unstable; urgency=low
 
   * Upload to unstable.

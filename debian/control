@@ -13,7 +13,7 @@ Build-Depends:
  libgtkmm-2.4-dev,
  pkg-config,
  python
-Standards-Version: 3.9.4
+Standards-Version: 3.9.5
 Homepage: http://dev.drobilla.net/browser/trunk/ganv
 Vcs-Git: git://anonscm.debian.org/collab-maint/ganv.git
 Vcs-Browser: http://anonscm.debian.org/gitweb/?p=collab-maint/ganv.git

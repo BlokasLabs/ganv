@@ -120,18 +120,18 @@ class ConfigSet(object):
 			os.makedirs(os.path.split(filename)[0])
 		except OSError:
 			pass
-		f=None
+		buf=[]
+		merged_table=self.get_merged_dict()
+		keys=list(merged_table.keys())
+		keys.sort()
 		try:
-			f=open(filename,'w')
-			merged_table=self.get_merged_dict()
-			keys=list(merged_table.keys())
-			keys.sort()
-			for k in keys:
-				if k!='undo_stack':
-					f.write('%s = %r\n'%(k,merged_table[k]))
-		finally:
-			if f:
-				f.close()
+			fun=ascii
+		except NameError:
+			fun=repr
+		for k in keys:
+			if k!='undo_stack':
+				buf.append('%s = %s\n'%(k,fun(merged_table[k])))
+		Utils.writef(filename,''.join(buf))
 	def load(self,filename):
 		tbl=self.table
 		code=Utils.readf(filename,m='rU')
@@ -143,7 +143,10 @@ class ConfigSet(object):
 		for k,v in d.items():
 			self[k]=v
 	def stash(self):
-		self.undo_stack=self.undo_stack+[self.table]
-		self.table=self.table.copy()
+		orig=self.table
+		tbl=self.table=self.table.copy()
+		for x in tbl.keys():
+			tbl[x]=copy.deepcopy(tbl[x])
+		self.undo_stack=self.undo_stack+[orig]
 	def revert(self):
 		self.table=self.undo_stack.pop(-1)

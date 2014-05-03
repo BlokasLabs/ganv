@@ -22,7 +22,6 @@
 
 #include <gdkmm/types.h>
 
-#include "ganv/canvas-base.h"
 #include "ganv/Box.hpp"
 #include "ganv/port.h"
 
@@ -46,6 +45,8 @@ public:
 	     bool               is_input,
 	     uint32_t           color);
 
+	RW_PROPERTY(gboolean, is_controllable)
+
 	METHODRET0(ganv_port, gboolean, is_input)
 	METHODRET0(ganv_port, gboolean, is_output)
 
@@ -56,11 +57,13 @@ public:
 	METHOD0(ganv_port, show_control)
 	METHOD0(ganv_port, hide_control)
 	METHOD1(ganv_port, set_control_is_toggle, gboolean, is_toggle)
+	METHOD1(ganv_port, set_control_is_integer, gboolean, is_integer)
 	METHOD1(ganv_port, set_control_value, float, value)
 	METHOD1(ganv_port, set_control_min, float, min)
 	METHOD1(ganv_port, set_control_max, float, max)
+	METHOD1(ganv_port, set_value_label, const char*, str);
 
-	sigc::signal<void, GVariant*> signal_value_changed;
+	sigc::signal<void, double> signal_value_changed;
 
 	Module* get_module() const;
 

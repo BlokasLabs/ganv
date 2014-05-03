@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -26,13 +26,12 @@
 namespace Ganv {
 
 static void
-on_value_changed(GanvPort* port, GVariant* value, void* portmm)
+on_value_changed(GanvPort* port, double value, void* portmm)
 {
 	((Port*)portmm)->signal_value_changed.emit(value);
 }
 
-/** Contruct a Port on an existing module.
- */
+/* Construct a Port on an existing module. */
 Port::Port(Module&            module,
            const std::string& name,
            bool               is_input,

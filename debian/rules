@@ -3,6 +3,8 @@
 export LDFLAGS+=-Wl,--as-needed
 WAF = ./waf
 
+export REPACK_SH=$(CURDIR)/debian/repack.sh
+
 %:
 	dh $@
 
@@ -29,3 +31,9 @@ override_dh_auto_install:
 override_dh_shlibdeps:
 	dh_shlibdeps
 	dh_girepository -l src:debian/libganv-dev/usr/share/gir-1.0
+
+override_dh_installchangelogs:
+	dh_installchangelogs NEWS
+
+get-orig-source:
+	uscan --force-download

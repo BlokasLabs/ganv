@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -17,7 +17,6 @@
 #include <string.h>
 
 #include "ganv/canvas.h"
-#include "ganv/canvas-base.h"
 #include "ganv/circle.h"
 
 #include "./color.h"
@@ -62,15 +61,6 @@ ganv_circle_destroy(GtkObject* object)
 }
 
 static void
-set_radius_ems(GanvCircle* circle,
-               double      ems)
-{
-	GanvCanvas*  canvas = GANV_CANVAS(GANV_ITEM(circle)->canvas);
-	const double points = ganv_canvas_get_font_size(canvas);
-	circle->impl->coords.radius = points * ems;
-}
-
-static void
 ganv_circle_set_property(GObject*      object,
                          guint         prop_id,
                          const GValue* value,
@@ -91,7 +81,7 @@ ganv_circle_set_property(GObject*      object,
 	}
 
 	if (prop_id == PROP_RADIUS_EMS) {
-		set_radius_ems(circle, circle->impl->coords.radius_ems);
+		ganv_circle_set_radius_ems(circle, circle->impl->coords.radius_ems);
 	}
 }
 
@@ -121,7 +111,7 @@ ganv_circle_resize(GanvNode* self)
 {
 	GanvNode*   node   = GANV_NODE(self);
 	GanvCircle* circle = GANV_CIRCLE(self);
-	GanvCanvas* canvas = GANV_CANVAS(GANV_ITEM(node)->canvas);
+	GanvCanvas* canvas = GANV_CANVAS(GANV_ITEM(node)->impl->canvas);
 
 	if (node->impl->label) {
 		if (node->impl->label->impl->needs_layout) {
@@ -160,7 +150,7 @@ ganv_circle_redraw_text(GanvNode* self)
 {
 	GanvCircle* circle = GANV_CIRCLE(self);
 	if (circle->impl->coords.radius_ems) {
-		set_radius_ems(circle, circle->impl->coords.radius_ems);
+		ganv_circle_set_radius_ems(circle, circle->impl->coords.radius_ems);
 	}
 
 	if (parent_class->redraw_text) {
@@ -175,8 +165,8 @@ ganv_circle_is_within(const GanvNode* self,
                       double          x2,
                       double          y2)
 {
-	double x, y;
-	g_object_get(G_OBJECT(self), "x", &x, "y", &y, NULL);
+	const double x = GANV_ITEM(self)->impl->x;
+	const double y = GANV_ITEM(self)->impl->y;
 
 	return x >= x1
 		&& x <= x2
@@ -194,11 +184,10 @@ ganv_circle_vector(const GanvNode* self,
 {
 	GanvCircle* circle = GANV_CIRCLE(self);
 
-	double cx, cy;
-	g_object_get(G_OBJECT(circle), "x", &cx, "y", &cy, NULL);
-
-	double other_x, other_y;
-	g_object_get(G_OBJECT(other), "x", &other_x, "y", &other_y, NULL);
+	const double cx      = GANV_ITEM(self)->impl->x;
+	const double cy      = GANV_ITEM(self)->impl->y;
+	const double other_x = GANV_ITEM(other)->impl->x;
+	const double other_y = GANV_ITEM(other)->impl->y;
 
 	const double xdist = other_x - cx;
 	const double ydist = other_y - cy;
@@ -214,7 +203,7 @@ ganv_circle_vector(const GanvNode* self,
 	*dx = 0.0;
 	*dy = 0.0;
 
-	ganv_item_i2w(GANV_ITEM(circle)->parent, x, y);
+	ganv_item_i2w(GANV_ITEM(circle)->impl->parent, x, y);
 }
 
 static void
@@ -231,12 +220,10 @@ request_redraw(GanvItem*               item,
 
 	if (!world) {
 		// Convert from parent-relative coordinates to world coordinates
-		ganv_item_i2w(item, &x1, &y1);
-		ganv_item_i2w(item, &x2, &y2);
+		ganv_item_i2w_pair(item, &x1, &y1, &x2, &y2);
 	}
 
-	ganv_canvas_base_request_redraw(item->canvas, x1, y1, x2, y2);
-	ganv_canvas_base_request_redraw(item->canvas, 0, 0, 10000, 10000);
+	ganv_canvas_request_redraw_w(item->impl->canvas, x1, y1, x2, y2);
 }
 
 static void
@@ -264,8 +251,6 @@ ganv_circle_bounds(GanvItem* item,
                    double* x2, double* y2)
 {
 	ganv_circle_bounds_item(item, x1, y1, x2, y2);
-	ganv_item_i2w(item, x1, y1);
-	ganv_item_i2w(item, x2, y2);
 }
 
 static void
@@ -288,13 +273,9 @@ ganv_circle_update(GanvItem* item, int flags)
 	impl->old_coords = impl->coords;
 	coords_i2w(item, &impl->old_coords);
 
-	// Get bounding circle
-	double x1, x2, y1, y2;
-	ganv_circle_bounds(item, &x1, &y1, &x2, &y2);
-
-	// Update item canvas coordinates
-	ganv_canvas_base_w2c_d(GANV_CANVAS_BASE(item->canvas), x1, y1, &item->x1, &item->y1);
-	ganv_canvas_base_w2c_d(GANV_CANVAS_BASE(item->canvas), x2, y2, &item->x2, &item->y2);
+	// Update world-relative bounding box
+	ganv_circle_bounds(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
+	ganv_item_i2w_pair(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
 
 	// Request redraw of new location
 	request_redraw(item, &impl->coords, FALSE);
@@ -302,9 +283,7 @@ ganv_circle_update(GanvItem* item, int flags)
 
 static void
 ganv_circle_draw(GanvItem* item,
-                 cairo_t* cr,
-                 int x, int y,
-                 int width, int height)
+                 cairo_t* cr, double cx, double cy, double cw, double ch)
 {
 	GanvNode*       node   = GANV_NODE(item);
 	GanvCircle*     circle = GANV_CIRCLE(item);
@@ -312,17 +291,17 @@ ganv_circle_draw(GanvItem* item,
 
 	double r, g, b, a;
 
-	double cx = impl->coords.x;
-	double cy = impl->coords.y;
-	ganv_item_i2w(item, &cx, &cy);
+	double x = impl->coords.x;
+	double y = impl->coords.y;
+	ganv_item_i2w(item, &x, &y);
 
 	double dash_length, border_color, fill_color;
 	ganv_node_get_draw_properties(
 		&circle->node, &dash_length, &border_color, &fill_color);
 
 	cairo_arc(cr,
-	          cx,
-	          cy,
+	          x,
+	          y,
 	          impl->coords.radius,
 	          0, 2 * G_PI);
 
@@ -348,16 +327,13 @@ ganv_circle_draw(GanvItem* item,
 
 		if (label_item->object.flags & GANV_ITEM_VISIBLE) {
 			GANV_ITEM_GET_CLASS(label_item)->draw(
-				label_item, cr, cx, cy, width, height);
+				label_item, cr, cx, cy, cw, ch);
 		}
 	}
 }
 
 static double
-ganv_circle_point(GanvItem* item,
-                  double x, double y,
-                  int cx, int cy,
-                  GanvItem** actual_item)
+ganv_circle_point(GanvItem* item, double x, double y, GanvItem** actual_item)
 {
 	const GanvCircle*       circle = GANV_CIRCLE(item);
 	const GanvCircleCoords* coords = &circle->impl->coords;
@@ -451,4 +427,40 @@ double
 ganv_circle_get_radius(const GanvCircle* circle)
 {
 	return circle->impl->coords.radius;
+}
+
+void
+ganv_circle_set_radius(GanvCircle* circle, double radius)
+{
+	circle->impl->coords.radius = radius;
+	ganv_item_request_update(GANV_ITEM(circle));
+}
+
+double
+ganv_circle_get_radius_ems(const GanvCircle* circle)
+{
+	return circle->impl->coords.radius_ems;
+}
+
+void
+ganv_circle_set_radius_ems(GanvCircle* circle, double ems)
+{
+	GanvCanvas*  canvas = GANV_CANVAS(GANV_ITEM(circle)->impl->canvas);
+	const double points = ganv_canvas_get_font_size(canvas);
+	circle->impl->coords.radius_ems = ems;
+	circle->impl->coords.radius     = points * ems;
+	ganv_item_request_update(GANV_ITEM(circle));
+}
+
+gboolean
+ganv_circle_get_fit_label(const GanvCircle* circle)
+{
+	return circle->impl->fit_label;
+}
+
+void
+ganv_circle_set_fit_label(GanvCircle* circle, gboolean fit_label)
+{
+	circle->impl->fit_label = fit_label;
+	ganv_item_request_update(GANV_ITEM(circle));
 }
