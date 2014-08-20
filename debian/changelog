@@ -1,3 +1,9 @@
+ganv (1.4.2~dfsg0-1) unstable; urgency=medium
+
+  * New upstream release.
+
+ -- Alessio Treglia <alessio@debian.org>  Wed, 20 Aug 2014 11:54:07 +0100
+
 ganv (1.4.0~dfsg0-1) unstable; urgency=medium
 
   * Upstream's stable release.
