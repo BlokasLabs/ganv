@@ -1,3 +1,12 @@
+ganv (1.4.2~dfsg0-1.1) unstable; urgency=medium
+
+  * Non-maintainer upload for libstdc++ transition (Closes: #791041)
+
+  [ Steve Langasek ]
+  * Rename library packages for g++5 ABI transition.
+
+ -- Simon McVittie <smcv@debian.org>  Mon, 31 Aug 2015 11:35:35 +0100
+
 ganv (1.4.2~dfsg0-1) unstable; urgency=medium
 
   * New upstream release.
