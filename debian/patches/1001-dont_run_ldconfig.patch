@@ -8,7 +8,7 @@ Forwarded: not-needed
 
 --- ganv.orig/wscript
 +++ ganv/wscript
-@@ -210,7 +210,6 @@ def build(bld):
+@@ -214,7 +214,6 @@
                  os.path.join('${DOCDIR}', 'ganv-0', 'html'),
                  bld.path.get_bld().ant_glob('doc-html/*'))
  
