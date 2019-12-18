@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
 
 export LDFLAGS+=-Wl,--as-needed
-WAF = ./waf
+WAF = python3 ./waf
 
 export REPACK_SH=$(CURDIR)/debian/repack.sh
 

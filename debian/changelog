@@ -1,3 +1,11 @@
+ganv (1.4.2~dfsg0-3) unstable; urgency=medium
+
+  * QA upload.
+  * Upgrade waf
+  * Use python3 to run waf. Closes: #943090
+
+ -- Dimitri John Ledkov <xnox@ubuntu.com>  Wed, 18 Dec 2019 01:17:46 +0000
+
 ganv (1.4.2~dfsg0-2) unstable; urgency=medium
 
   * QA upload.

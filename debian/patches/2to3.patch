@@ -1,0 +1,43 @@
+Description: 2to3 convert autowaf.py
+Author: Dimitri John Ledkov <xnox@ubuntu.com>
+
+--- ganv-1.4.2~dfsg0.orig/waflib/extras/autowaf.py
++++ ganv-1.4.2~dfsg0/waflib/extras/autowaf.py
+@@ -269,9 +269,9 @@ def display_msg(conf,msg,status=None,col
+ 	Logs.pprint('BOLD',":",sep='')
+ 	Logs.pprint(color,status)
+ def link_flags(env,lib):
+-	return' '.join(map(lambda x:env['LIB_ST']%x,env['LIB_'+lib]))
++	return' '.join([env['LIB_ST']%x for x in env['LIB_'+lib]])
+ def compile_flags(env,lib):
+-	return' '.join(map(lambda x:env['CPPPATH_ST']%x,env['INCLUDES_'+lib]))
++	return' '.join([env['CPPPATH_ST']%x for x in env['INCLUDES_'+lib]])
+ def set_recursive():
+ 	global g_is_child
+ 	g_is_child=True
+@@ -339,7 +339,7 @@ def make_simple_dox(name):
+ 		for i in glob.glob('_*'):
+ 			os.remove(i)
+ 		os.chdir(top)
+-	except Exception ,e:
++	except Exception as e:
+ 		Logs.error("Failed to fix up %s documentation: %s"%(name,e))
+ def build_dox(bld,name,version,srcdir,blddir,outdir='',versioned=True):
+ 	if not bld.env['DOCS']:
+@@ -480,7 +480,7 @@ def post_test(ctx,appname,dirs=['src'],r
+ 			cd_to_orig_dir(ctx,top_level)
+ 	print('')
+ 	Logs.pprint('BOLD','Coverage:',sep='')
+-	print('<file://%s>\n\n'%os.path.abspath('coverage/index.html'))
++	print(('<file://%s>\n\n'%os.path.abspath('coverage/index.html')))
+ def run_test(ctx,appname,test,desired_status=0,dirs=['src'],name='',header=False):
+ 	s=test
+ 	if type(test)==type([]):
+@@ -569,6 +569,6 @@ def write_news(name,in_files,out_file,to
+ 			Logs.warn('Ignored incomplete %s release description'%name)
+ 	if len(entries)>0:
+ 		news=open(out_file,'w')
+-		for e in sorted(entries.keys(),reverse=True):
++		for e in sorted(list(entries.keys()),reverse=True):
+ 			news.write(entries[e])
+ 		news.close()

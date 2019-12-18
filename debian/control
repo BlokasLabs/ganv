@@ -12,7 +12,7 @@ Build-Depends:
  libgtk2.0-dev,
  libgtkmm-2.4-dev,
  pkg-config,
- python,
+ python3,
 Standards-Version: 3.9.8
 Homepage: http://drobilla.net/software/ganv
 Vcs-Git: https://anonscm.debian.org/git/collab-maint/ganv.git
