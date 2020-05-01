@@ -25,6 +25,7 @@ except Exception:
 	pass
 else:
 	import re,threading
+	is_vista=getattr(sys,"getwindowsversion",None)and sys.getwindowsversion()[0]>=6
 	try:
 		_type=unicode
 	except:
@@ -122,7 +123,10 @@ else:
 			windll.kernel32.GetConsoleScreenBufferInfo(self.hconsole,byref(sbinfo))
 			attr=sbinfo.Attributes
 			for c in cols:
-				c=to_int(c,0)
+				if is_vista:
+					c=int(c)
+				else:
+					c=to_int(c,0)
 				if c in range(30,38):
 					attr=(attr&0xfff0)|self.rgb2bgr(c-30)
 				elif c in range(40,48):

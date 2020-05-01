@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -52,6 +52,8 @@ struct _GanvNodeClass {
 	                double    y);
 
 	void (*resize)(GanvNode* node);
+
+	void (*redraw_text)(GanvNode* node);
 
 	void (*disconnect)(GanvNode* node);
 
@@ -134,6 +136,7 @@ GanvNode*
 ganv_node_get_partner(const GanvNode* node);
 
 void ganv_node_set_label(GanvNode* node, const char* str);
+void ganv_node_set_show_label(GanvNode* node, gboolean show);
 
 void
 ganv_node_move(GanvNode* node,
@@ -147,6 +150,9 @@ ganv_node_move_to(GanvNode* node,
 
 void
 ganv_node_resize(GanvNode* node);
+
+void
+ganv_node_redraw_text(GanvNode* node);
 
 void
 ganv_node_disconnect(GanvNode* node);

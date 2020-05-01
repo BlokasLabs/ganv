@@ -5,8 +5,8 @@
 import os,imp,sys
 from waflib import Utils,Errors,Logs
 import waflib.Node
-HEXVERSION=0x1060a00
-WAFVERSION="1.6.10"
+HEXVERSION=0x1060b00
+WAFVERSION="1.6.11"
 WAFREVISION="a7e69d6b81b04729804754c4d5214da063779a65"
 ABI=98
 DBFILE='.wafpickle-%d'%ABI
@@ -22,7 +22,7 @@ out_dir=''
 waf_dir=''
 local_repo=''
 remote_repo='http://waf.googlecode.com/git/'
-remote_locs=['branches/waf-%s/waflib/extras'%WAFVERSION,'trunk/waflib/extras','trunk/waflib/Tools']
+remote_locs=['waflib/extras','waflib/Tools']
 g_module=None
 STDOUT=1
 STDERR=-1

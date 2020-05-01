@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -55,10 +55,43 @@ public:
 	Canvas(double width, double height);
 	virtual	~Canvas();
 
-	Gtk::Layout& widget();
+	METHOD0(ganv_canvas, destroy);
+	METHOD0(ganv_canvas, clear_selection);
+	METHOD0(ganv_canvas, select_all);
+	METHOD0(ganv_canvas, get_zoom);
+	METHOD1(ganv_canvas, set_zoom, double, pix_per_unit);
+	METHOD1(ganv_canvas, set_font_size, double, points);
+	METHOD2(ganv_canvas, set_scale, double, zoom, double, points);
+	METHOD0(ganv_canvas, zoom_full);
+	METHODRET0(ganv_canvas, double, get_font_size)
+	METHODRET0(ganv_canvas, double, get_default_font_size)
+	METHOD1(ganv_canvas, export_dot, const char*, filename);
+	METHOD0(ganv_canvas, arrange);
+	METHOD2(ganv_canvas, move_contents_to, double, x, double, y);
+	METHOD2(ganv_canvas, resize, double, width, double, height);
+	METHOD2(ganv_canvas, for_each_node, GanvNodeFunc, f, void*, data)
+	METHOD2(ganv_canvas, for_each_selected_node, GanvNodeFunc, f, void*, data)
 
-	/** Remove all ports and edges and modules. */
-	void destroy();
+	METHOD2(ganv_canvas, for_each_edge_from,
+	        const GanvNode*, tail,
+	        GanvEdgeFunc, f);
+
+	METHOD2(ganv_canvas, for_each_edge_to,
+	        const GanvNode*, head,
+	        GanvEdgeFunc, f);
+
+	METHOD2(ganv_canvas, for_each_edge_on,
+	        const GanvNode*, node,
+	        GanvEdgeFunc, f);
+
+	METHOD0(ganv_canvas, get_move_cursor);
+
+	RW_PROPERTY(gboolean, locked);
+	RW_PROPERTY(double, width)
+	RW_PROPERTY(double, height)
+	RW_PROPERTY(GanvDirection, direction);
+
+	Gtk::Layout& widget();
 
 	/** Get the edge from @c tail to @c head if one exists. */
 	Edge* get_edge(Node* tail, Node* head) const;
@@ -66,81 +99,17 @@ public:
 	/** Delete the edge from @c tail to @c head. */
 	void remove_edge(Node* tail, Node* head);
 
-	/** Place @c i at a reasonable default location. */
-	void set_default_placement(Node* i);
+	typedef void (*EdgePtrFunc)(GanvEdge* edge, void* data);
 
-	/** Unselect all selected objects. */
-	virtual void clear_selection();
+	void for_each_edge(EdgePtrFunc f, void* data);
+	void for_each_selected_edge(EdgePtrFunc f, void* data);
 
-	void select_all();
-
-	RW_PROPERTY(gboolean, locked);
-
-	/** Return the current zoom factor (pixels per unit). */
-	double get_zoom();
-
-	/** Set the current zoom factor (pixels per unit). */
-	void set_zoom(double pix_per_unit);
-
-	/** Zoom so all canvas contents are visible. */
-	void zoom_full();
-
-	METHODRET0(ganv_canvas, double, get_font_size)
-	METHODRET0(ganv_canvas, double, get_default_font_size)
-
-	/** Set the current font size. */
-	void set_font_size(double points);
-
-	/** Set both the zoom factor and font size. */
-	void set_zoom_and_font_size(double zoom, double points);
-
-	/** Write a Graphviz DOT description of the canvas to @c filename. */
-	void render_to_dot(const std::string& filename);
-
-	/** Automatically arrange the canvas contents if Graphviz is available. */
-	void arrange(bool use_length_hints=false);
-
-	/** Shift all canvas contents so the top-left object is at (x, y). */
-	void move_contents_to(double x, double y);
-
-	RW_PROPERTY(double, width)
-	RW_PROPERTY(double, height)
-
-	/** Resize the canvas to the given dimensions. */
-	void resize(double width, double height);
-
-	RW_PROPERTY(GanvDirection, direction);
-
-	typedef void (*NodeFunction)(GanvNode* node, void* data);
-
-	void for_each_node(NodeFunction f, void* data);
-	void for_each_selected_node(NodeFunction f, void* data);
-
-	typedef void (*EdgePtrFunction)(GanvEdge* edge, void* data);
-
-	void for_each_edge(EdgePtrFunction f, void* data);
-	void for_each_selected_edge(EdgePtrFunction f, void* data);
-
-	METHOD2(ganv_canvas, for_each_edge_from,
-	        const GanvNode*, tail,
-	        GanvEdgeFunction, f);
-
-	METHOD2(ganv_canvas, for_each_edge_to,
-	        const GanvNode*, head,
-	        GanvEdgeFunction, f);
-
-	METHOD2(ganv_canvas, for_each_edge_on,
-	        const GanvNode*, node,
-	        GanvEdgeFunction, f);
+	void get_scroll_offsets(int& cx, int& cy) const;
+	void scroll_to(int x, int y);
 
 	GQuark wrapper_key();
 
 	GanvItem* root();
-
-	GdkCursor* move_cursor();
-
-	void get_scroll_offsets(int& cx, int& cy) const;
-	void scroll_to(int x, int y);
 
 	GanvCanvas*       gobj();
 	const GanvCanvas* gobj() const;

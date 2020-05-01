@@ -181,12 +181,13 @@ def check_fortran_clib(self,autoadd=True,*k,**kw):
 		return flags
 	return[]
 def getoutput(conf,cmd,stdin=False):
+	if stdin:
+		stdin=Utils.subprocess.PIPE
+	else:
+		stdin=None
+	env=conf.env.env or None
 	try:
-		if stdin:
-			stdin=Utils.subprocess.PIPE
-		else:
-			stdin=None
-		p=Utils.subprocess.Popen(cmd,stdin=stdin,stdout=Utils.subprocess.PIPE,stderr=Utils.subprocess.PIPE)
+		p=Utils.subprocess.Popen(cmd,stdin=stdin,stdout=Utils.subprocess.PIPE,stderr=Utils.subprocess.PIPE,env=env)
 		if stdin:
 			p.stdin.write('\n')
 		stdout,stderr=p.communicate()

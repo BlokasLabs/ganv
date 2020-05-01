@@ -63,7 +63,8 @@ class doxygen(Task.Task):
 		code='\n'.join(['%s = %s'%(x,self.pars[x])for x in self.pars])
 		code=code
 		cmd=Utils.subst_vars(DOXY_STR,self.env)
-		proc=Utils.subprocess.Popen(cmd,shell=True,stdin=Utils.subprocess.PIPE)
+		env=self.env.env or None
+		proc=Utils.subprocess.Popen(cmd,shell=True,stdin=Utils.subprocess.PIPE,env=env)
 		proc.communicate(code)
 		return proc.returncode
 	def post_run(self):

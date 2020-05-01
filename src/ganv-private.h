@@ -86,15 +86,12 @@ struct _GanvEdgeImpl
 struct _GanvModuleImpl
 {
 	GPtrArray* ports;
-	GanvItem*  icon_box;
 	GanvItem*  embed_item;
 	int        embed_width;
 	int        embed_height;
 	double     widest_input;
 	double     widest_output;
-	gboolean   show_port_labels;
 	gboolean   must_resize;
-	gboolean   port_size_changed;
 };
 
 /* Node */
@@ -112,6 +109,7 @@ struct _GanvNodeImpl {
 	gboolean          selected;
 	gboolean          highlighted;
 	gboolean          draggable;
+	gboolean          show_label;
 };
 
 /* Port */

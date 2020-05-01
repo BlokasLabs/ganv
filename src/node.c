@@ -34,6 +34,7 @@ enum {
 	PROP_CANVAS,
 	PROP_PARTNER,
 	PROP_LABEL,
+	PROP_SHOW_LABEL,
 	PROP_DASH_LENGTH,
 	PROP_DASH_OFFSET,
 	PROP_BORDER_WIDTH,
@@ -66,6 +67,7 @@ ganv_node_init(GanvNode* node)
 	impl->selected     = FALSE;
 	impl->highlighted  = FALSE;
 	impl->draggable    = FALSE;
+	impl->show_label   = TRUE;
 }
 
 static void
@@ -137,9 +139,21 @@ ganv_node_set_property(GObject*      object,
 		SET_CASE(BORDER_COLOR, uint, impl->border_color);
 		SET_CASE(CAN_TAIL, boolean, impl->can_tail);
 		SET_CASE(CAN_HEAD, boolean, impl->can_head);
-		SET_CASE(SELECTED, boolean, impl->selected);
 		SET_CASE(HIGHLIGHTED, boolean, impl->highlighted);
 		SET_CASE(DRAGGABLE, boolean, impl->draggable);
+	case PROP_SELECTED:
+		if (impl->selected != g_value_get_boolean(value)) {
+			impl->selected = g_value_get_boolean(value);
+			if (item->canvas) {
+				if (impl->selected) {
+					ganv_canvas_select_node(GANV_CANVAS(item->canvas), node);
+				} else {
+					ganv_canvas_unselect_node(GANV_CANVAS(item->canvas), node);
+				}
+				ganv_item_request_update(item);
+			}
+		}
+		break;
 	case PROP_CANVAS:
 		if (!item->parent) {
 			GanvCanvasBase* canvas = GANV_CANVAS_BASE(g_value_get_object(value));
@@ -151,7 +165,9 @@ ganv_node_set_property(GObject*      object,
 		break;
 	case PROP_LABEL:
 		ganv_node_set_label(node, g_value_get_string(value));
-		ganv_item_request_update(GANV_ITEM(object));
+		break;
+	case PROP_SHOW_LABEL:
+		ganv_node_set_show_label(node, g_value_get_boolean(value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
@@ -204,13 +220,24 @@ ganv_node_default_tail_vector(const GanvNode* self,
                               double*         dx,
                               double*         dy)
 {
+	GanvCanvas* canvas = GANV_CANVAS(GANV_ITEM(self)->canvas);
+
 	g_object_get(G_OBJECT(self),
 	             "x", x,
 	             "y", y,
 	             NULL);
 
-	*dx = 1.0;
-	*dy = 0.0;
+	switch (canvas->direction) {
+	case GANV_DIRECTION_RIGHT:
+		*dx = 1.0;
+		*dy = 0.0;
+		break;
+	case GANV_DIRECTION_DOWN:
+		*dx = 0.0;
+		*dy = 1.0;
+		break;
+	}
+
 	ganv_item_i2w(GANV_ITEM(self)->parent, x, y);
 }
 
@@ -222,13 +249,24 @@ ganv_node_default_head_vector(const GanvNode* self,
                               double*         dx,
                               double*         dy)
 {
+	GanvCanvas* canvas = GANV_CANVAS(GANV_ITEM(self)->canvas);
+
 	g_object_get(G_OBJECT(self),
 	             "x", x,
 	             "y", y,
 	             NULL);
 
-	*dx = -1.0;
-	*dy = 0.0;
+	switch (canvas->direction) {
+	case GANV_DIRECTION_RIGHT:
+		*dx = -1.0;
+		*dy = 0.0;
+		break;
+	case GANV_DIRECTION_DOWN:
+		*dx = 0.0;
+		*dy = -1.0;
+		break;
+	}
+
 	ganv_item_i2w(GANV_ITEM(self)->parent, x, y);
 }
 
@@ -259,7 +297,7 @@ void
 ganv_node_set_label(GanvNode* node, const char* str)
 {
 	GanvNodeImpl* impl = node->impl;
-	if (str[0] == '\0' || !str) {
+	if (!str || str[0] == '\0') {
 		if (impl->label) {
 			gtk_object_destroy(GTK_OBJECT(impl->label));
 			impl->label = NULL;
@@ -273,13 +311,32 @@ ganv_node_set_label(GanvNode* node, const char* str)
 		                                      ganv_text_get_type(),
 		                                      "text", str,
 		                                      "color", 0xFFFFFFFF,
+		                                      "managed", TRUE,
 		                                      NULL));
 	}
 
-	GanvNodeClass* klass = GANV_NODE_GET_CLASS(node);
-	if (klass->resize) {
-		klass->resize(node);
+	if (impl->show_label) {
+		GanvNodeClass* klass = GANV_NODE_GET_CLASS(node);
+		if (klass->resize) {
+			klass->resize(node);
+		}
+
+		ganv_item_request_update(GANV_ITEM(node));
 	}
+}
+
+void
+ganv_node_set_show_label(GanvNode* node, gboolean show)
+{
+	if (node->impl->label) {
+		if (show) {
+			ganv_item_show(GANV_ITEM(node->impl->label));
+		} else {
+			ganv_item_hide(GANV_ITEM(node->impl->label));
+		}
+	}
+	node->impl->show_label = show;
+	ganv_item_request_update(GANV_ITEM(node));
 }
 
 static void
@@ -328,6 +385,24 @@ ganv_node_default_move_to(GanvNode* node,
 	} else if (node->impl->can_head) {
 		ganv_canvas_for_each_edge_to(
 			canvas, node, ganv_edge_update_location);
+	}
+}
+
+static void
+ganv_node_default_resize(GanvNode* node)
+{
+	GanvItem* item = GANV_ITEM(node);
+	if (GANV_IS_NODE(item->parent)) {
+		ganv_node_resize(GANV_NODE(item->parent));
+	}
+}
+
+static void
+ganv_node_default_redraw_text(GanvNode* node)
+{
+	if (node->impl->label) {
+		ganv_text_layout(node->impl->label);
+		ganv_node_resize(node);
 	}
 }
 
@@ -487,6 +562,14 @@ ganv_node_class_init(GanvNodeClass* class)
 			G_PARAM_READWRITE));
 
 	g_object_class_install_property(
+		gobject_class, PROP_SHOW_LABEL, g_param_spec_boolean(
+			"show-label",
+			_("Show label"),
+			_("Whether or not to show the label."),
+			0,
+			G_PARAM_READWRITE));
+
+	g_object_class_install_property(
 		gobject_class, PROP_DASH_LENGTH, g_param_spec_double(
 			"dash-length",
 			_("Border dash length"),
@@ -591,6 +674,8 @@ ganv_node_class_init(GanvNodeClass* class)
 	class->disconnect  = ganv_node_default_disconnect;
 	class->move        = ganv_node_default_move;
 	class->move_to     = ganv_node_default_move_to;
+	class->resize      = ganv_node_default_resize;
+	class->redraw_text = ganv_node_default_redraw_text;
 	class->tick        = ganv_node_default_tick;
 	class->tail_vector = ganv_node_default_tail_vector;
 	class->head_vector = ganv_node_default_head_vector;
@@ -665,9 +750,6 @@ ganv_node_get_partner(const GanvNode* node)
 	return node->impl->partner;
 }
 
-void ganv_node_set_label(GanvNode*   node,
-                         const char* str);
-
 void
 ganv_node_move(GanvNode* node,
                double    dx,
@@ -687,10 +769,13 @@ ganv_node_move_to(GanvNode* node,
 void
 ganv_node_resize(GanvNode* node)
 {
-	GanvNodeClass* klass = GANV_NODE_GET_CLASS(node);
-	if (klass->resize) {
-		klass->resize(node);
-	}
+	GANV_NODE_GET_CLASS(node)->resize(node);
+}
+
+void
+ganv_node_redraw_text(GanvNode* node)
+{
+	GANV_NODE_GET_CLASS(node)->redraw_text(node);
 }
 
 void

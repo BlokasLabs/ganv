@@ -40,7 +40,6 @@ make_module(Canvas* canvas)
 	Module* m(new Module(*canvas, name,
 	                     rand() % (int)canvas->get_width(),
 	                     rand() % (int)canvas->get_height(),
-	                     true,
 	                     true));
 
 	int n_ins = rand() % MAX_NUM_PORTS;
@@ -92,7 +91,7 @@ int
 print_usage(const char* name)
 {
 	fprintf(stderr,
-	        "USAGE: %s [OPTIONS] CANVAS_W CANVAS_H N_MODULES N_CIRCLES N_EDGES\n\n"
+	        "USAGE: %s [OPTION]... CANVAS_W CANVAS_H N_MODULES N_CIRCLES N_EDGES\n\n"
 	        "Options:\n"
 	        "  -o  Remain open (do not close immediately)\n"
 	        "  -a  Arrange canvas\n"

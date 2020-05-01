@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -33,7 +33,7 @@ G_BEGIN_DECLS
 typedef struct _GanvModuleClass GanvModuleClass;
 typedef struct _GanvModuleImpl GanvModuleImpl;
 
-typedef void (*GanvPortFunction)(GanvPort* port, void* data);
+typedef void (*GanvPortFunc)(GanvPort* port, void* data);
 
 struct _GanvModule {
 	GanvBox         box;
@@ -75,6 +75,10 @@ void
 ganv_module_embed(GanvModule* module,
                   GtkWidget*  widget);
 
+void
+ganv_module_set_direction(GanvModule*   module,
+                          GanvDirection direction);
+
 /**
  * ganv_module_for_each_port:
  * @module: The module.
@@ -82,9 +86,9 @@ ganv_module_embed(GanvModule* module,
  * @data: User data to pass to @f.
  */
 void
-ganv_module_for_each_port(GanvModule*      module,
-                          GanvPortFunction f,
-                          void*            data);
+ganv_module_for_each_port(GanvModule*  module,
+                          GanvPortFunc f,
+                          void*        data);
 
 G_END_DECLS
 

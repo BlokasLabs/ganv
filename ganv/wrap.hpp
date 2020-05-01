@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2012 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -70,7 +70,7 @@
 		prefix##_##name(gobj(), a1, a2); \
 	}
 
-#define SIGNAL(name, argtype) \
+#define SIGNAL1(name, argtype) \
 public: \
 	virtual bool on_##name(argtype arg) { \
 		return _signal_##name.emit(arg); \

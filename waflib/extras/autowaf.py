@@ -360,7 +360,7 @@ def pre_test(ctx,appname,dirs=['src']):
 			Logs.warn('Failed to run lcov, no coverage report will be generated')
 	finally:
 		clear_log.close()
-def post_test(ctx,appname,dirs=['src']):
+def post_test(ctx,appname,dirs=['src'],remove=['*boost*','c++*']):
 	diropts=''
 	for i in dirs:
 		diropts+=' -d '+i
@@ -373,7 +373,7 @@ def post_test(ctx,appname,dirs=['src']):
 			if g_is_child:
 				base='..'
 			subprocess.call(('lcov -c %s -b %s'%(diropts,base)).split(),stdout=coverage_lcov,stderr=coverage_log)
-			subprocess.call('lcov --remove coverage.lcov *boost* c++*'.split(),stdout=coverage_stripped_lcov,stderr=coverage_log)
+			subprocess.call(['lcov','--remove','coverage.lcov']+remove,stdout=coverage_stripped_lcov,stderr=coverage_log)
 			if not os.path.isdir('coverage'):
 				os.makedirs('coverage')
 			subprocess.call('genhtml -o coverage coverage-stripped.lcov'.split(),stdout=coverage_log,stderr=coverage_log)
@@ -424,6 +424,51 @@ def run_ldconfig(ctx):
 			ctx.env['RAN_LDCONFIG']=True
 		except:
 			pass
+def write_news(name,in_files,out_file):
+	import rdflib
+	import textwrap
+	from time import strftime,strptime
+	doap=rdflib.Namespace('http://usefulinc.com/ns/doap#')
+	dcs=rdflib.Namespace('http://ontologi.es/doap-changeset#')
+	rdfs=rdflib.Namespace('http://www.w3.org/2000/01/rdf-schema#')
+	foaf=rdflib.Namespace('http://xmlns.com/foaf/0.1/')
+	rdf=rdflib.Namespace('http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+	m=rdflib.ConjunctiveGraph()
+	try:
+		for i in in_files:
+			m.parse(i,format='n3')
+	except:
+		Logs.warn('Error parsing data, unable to generate NEWS')
+		return
+	proj=m.value(None,rdf.type,doap.Project)
+	for f in m.triples([proj,rdfs.seeAlso,None]):
+		if f[2].endswith('.ttl'):
+			m.parse(f[2],format='n3')
+	entries={}
+	for r in m.triples([proj,doap.release,None]):
+		release=r[2]
+		revision=m.value(release,doap.revision,None)
+		date=m.value(release,doap.created,None)
+		blamee=m.value(release,dcs.blame,None)
+		changeset=m.value(release,dcs.changeset,None)
+		if revision and date and blamee and changeset:
+			entry='%s (%s) stable;\n'%(name,revision)
+			for i in m.triples([changeset,dcs.item,None]):
+				entry+='\n  * '+'\n    '.join(textwrap.wrap(m.value(i[2],rdfs.label,None),width=79))
+			entry+='\n\n --'
+			blamee_name=m.value(blamee,foaf.name,None)
+			blamee_mbox=m.value(blamee,foaf.mbox,None)
+			if blamee_name and blamee_mbox:
+				entry+=' %s <%s>'%(blamee_name,blamee_mbox.replace('mailto:',''))
+			entry+='  %s\n\n'%(strftime('%a, %d %b %Y %H:%M:%S +0000',strptime(date,'%Y-%m-%d')))
+			entries[revision]=entry
+		else:
+			Logs.warn('Ignored incomplete %s release description'%name)
+	if len(entries)>0:
+		news=open(out_file,'w')
+		for e in sorted(entries.keys(),reverse=True):
+			news.write(entries[e])
+		news.close()
 
 feature('c','cxx')(include_config_h)
 after('apply_incpaths')(include_config_h)
