@@ -20,7 +20,7 @@
 #ifndef GANV_WIDGET_H
 #define GANV_WIDGET_H
 
-#include "ganv/canvas-base.h"
+#include "ganv/item.h"
 
 G_BEGIN_DECLS
 
@@ -31,32 +31,23 @@ G_BEGIN_DECLS
 #define GANV_IS_WIDGET_CLASS(klass) (G_TYPE_CHECK_CLASS_TYPE ((klass), GANV_TYPE_WIDGET))
 #define GANV_WIDGET_GET_CLASS(obj)  (G_TYPE_INSTANCE_GET_CLASS ((obj), GANV_TYPE_WIDGET, GanvWidgetClass))
 
-typedef struct _GanvWidget GanvWidget;
+typedef struct _GanvWidget      GanvWidget;
+typedef struct _GanvWidgetImpl  GanvWidgetImpl;
 typedef struct _GanvWidgetClass GanvWidgetClass;
 
 struct _GanvWidget {
-	GanvItem item;
-
-	GtkWidget* widget;          /* The child widget */
-
-	double        x, y;			/* Position at anchor */
-	double        width, height; /* Dimensions of widget */
-	GtkAnchorType anchor;		/* Anchor side for widget */
-
-	int cx, cy;                 /* Top-left canvas coordinates for widget */
-	int cwidth, cheight;		/* Size of widget in pixels */
-
-	guint destroy_id;           /* Signal connection id for destruction of child widget */
-
-	guint size_pixels : 1;		/* Is size specified in (unchanging) pixels or units (get scaled)? */
-	guint in_destroy : 1;		/* Is child widget being destroyed? */
+	GanvItem        item;
+	GanvWidgetImpl* impl;
 };
 
 struct _GanvWidgetClass {
 	GanvItemClass parent_class;
+
+	/* Reserved for future expansion */
+	gpointer spare_vmethods [4];
 };
 
-GType ganv_widget_get_type(void);
+GType ganv_widget_get_type(void) G_GNUC_CONST;
 
 G_END_DECLS
 

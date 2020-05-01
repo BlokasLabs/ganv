@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -36,11 +36,9 @@ on_disconnect(GanvCanvas* canvas, GanvNode* tail, GanvNode* head, void* data)
 }
 
 static void
-on_value_changed(GanvPort* port, GVariant* value, void* data)
+on_value_changed(GanvPort* port, double value, void* data)
 {
-	char* str = g_variant_print(value, TRUE);
-	fprintf(stderr, "Value changed: port %p = %s\n", (void*)port, str);
-	g_free(str);
+	fprintf(stderr, "Value changed: port %p = %lf\n", (void*)port, value);
 }
 
 int
@@ -72,9 +70,9 @@ main(int argc, char** argv)
 	                                     "label", "test",
 	                                     NULL);
 
-	GanvPort* port = ganv_port_new(module, FALSE,
-	                               "label", "Signal",
-	                               NULL);
+	ganv_port_new(module, FALSE,
+	              "label", "Signal",
+	              NULL);
 
 	GanvPort* cport = ganv_port_new(module, TRUE,
 	                                "label", "Control",
@@ -101,9 +99,9 @@ main(int argc, char** argv)
 	                                      "label", "test2",
 	                                      NULL);
 
-	GanvPort* port2 = ganv_port_new(module2, TRUE,
-	                                "label", "Signal",
-	                                NULL);
+	ganv_port_new(module2, TRUE,
+	              "label", "Signal",
+	              NULL);
 
 	g_signal_connect(canvas, "connect",
 	                 G_CALLBACK(on_connect), canvas);

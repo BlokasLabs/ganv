@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -134,39 +134,32 @@ ganv_box_bounds_item(const GanvBoxCoords* coords,
                      double* x1, double* y1,
                      double* x2, double* y2)
 {
-	*x1 = MIN(coords->x1, coords->x2) - coords->border_width;
-	*y1 = MIN(coords->y1, coords->y2) - coords->border_width;
-	*x2 = MAX(coords->x1, coords->x2) + coords->border_width;
-	*y2 = MAX(coords->y1, coords->y2) + coords->border_width;
-
-	if (coords->stacked) {
-		*x2 += STACKED_OFFSET;
-		*y2 += STACKED_OFFSET;
-	}
+	*x1 = coords->x1 - coords->border_width;
+	*y1 = coords->y1 - coords->border_width;
+	*x2 = coords->x2 + coords->border_width + (coords->stacked * STACKED_OFFSET);
+	*y2 = coords->y2 + coords->border_width + (coords->stacked * STACKED_OFFSET);
 }
 
-static void
-request_redraw(GanvItem*            item,
-               const GanvBoxCoords* coords,
-               gboolean             world)
+void
+ganv_box_request_redraw(GanvItem*            item,
+                        const GanvBoxCoords* coords,
+                        gboolean             world)
 {
 	double x1, y1, x2, y2;
 	ganv_box_bounds_item(coords, &x1, &y1, &x2, &y2);
 
 	if (!world) {
-		// Convert from parent-relative coordinates to world coordinates
-		ganv_item_i2w(item, &x1, &y1);
-		ganv_item_i2w(item, &x2, &y2);
+		// Convert from item-relative coordinates to world coordinates
+		ganv_item_i2w_pair(item, &x1, &y1, &x2, &y2);
 	}
 
-	ganv_canvas_base_request_redraw(item->canvas, x1, y1, x2, y2);
+	ganv_canvas_request_redraw_w(item->impl->canvas, x1, y1, x2, y2);
 }
 
 static void
 coords_i2w(GanvItem* item, GanvBoxCoords* coords)
 {
-	ganv_item_i2w(item, &coords->x1, &coords->y1);
-	ganv_item_i2w(item, &coords->x2, &coords->y2);
+	ganv_item_i2w_pair(item, &coords->x1, &coords->y1, &coords->x2, &coords->y2);
 }
 
 static void
@@ -175,10 +168,8 @@ ganv_box_bounds(GanvItem* item,
                 double* x2, double* y2)
 {
 	// Note this will not be correct if children are outside the box bounds
-	GanvBox* box = GANV_BOX(item);
+	GanvBox* box = (GanvBox*)item;
 	ganv_box_bounds_item(&box->impl->coords, x1, y1, x2, y2);
-	ganv_item_i2w(item, x1, y1);
-	ganv_item_i2w(item, x2, y2);
 }
 
 static void
@@ -189,7 +180,7 @@ ganv_box_update(GanvItem* item, int flags)
 	impl->coords.border_width = box->node.impl->border_width;
 
 	// Request redraw of old location
-	request_redraw(item, &impl->old_coords, TRUE);
+	ganv_box_request_redraw(item, &impl->old_coords, TRUE);
 
 	GanvItemClass* item_class = GANV_ITEM_CLASS(parent_class);
 	item_class->update(item, flags);
@@ -199,23 +190,19 @@ ganv_box_update(GanvItem* item, int flags)
 	impl->old_coords = impl->coords;
 	coords_i2w(item, &impl->old_coords);
 
-	// Get bounding box
-	double x1, x2, y1, y2;
-	ganv_box_bounds(item, &x1, &y1, &x2, &y2);
+	ganv_box_normalize(box);
 
-	// Update item canvas coordinates
-	ganv_canvas_base_w2c_d(GANV_CANVAS_BASE(item->canvas), x1, y1, &item->x1, &item->y1);
-	ganv_canvas_base_w2c_d(GANV_CANVAS_BASE(item->canvas), x2, y2, &item->x2, &item->y2);
+	// Update world-relative bounding box
+	ganv_box_bounds(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
+	ganv_item_i2w_pair(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
 
 	// Request redraw of new location
-	request_redraw(item, &impl->coords, FALSE);
+	ganv_box_request_redraw(item, &impl->coords, FALSE);
 }
 
 static void
 ganv_box_draw(GanvItem* item,
-              cairo_t* cr,
-              int cx, int cy,
-              int width, int height)
+              cairo_t* cr, double cx, double cy, double cw, double ch)
 {
 	GanvBox*     box  = GANV_BOX(item);
 	GanvBoxImpl* impl = box->impl;
@@ -224,8 +211,7 @@ ganv_box_draw(GanvItem* item,
 	double y1 = impl->coords.y1;
 	double x2 = impl->coords.x2;
 	double y2 = impl->coords.y2;
-	ganv_item_i2w(item, &x1, &y1);
-	ganv_item_i2w(item, &x2, &y2);
+	ganv_item_i2w_pair(item, &x1, &y1, &x2, &y2);
 
 	double dash_length, border_color, fill_color;
 	ganv_node_get_draw_properties(
@@ -233,11 +219,11 @@ ganv_box_draw(GanvItem* item,
 
 	double r, g, b, a;
 
-	double degrees = G_PI / 180.0;
+	static const double degrees = G_PI / 180.0;
 
 	for (int i = (impl->coords.stacked ? 1 : 0); i >= 0; --i) {
-		const double x = 0 - (STACKED_OFFSET * i);
-		const double y = 0 - (STACKED_OFFSET * i);
+		const double x = 0.0 - (STACKED_OFFSET * i);
+		const double y = 0.0 - (STACKED_OFFSET * i);
 
 		if (impl->radius_tl == 0.0 && impl->radius_tr == 0.0
 		    && impl->radius_br == 0.0 && impl->radius_bl == 0.0) {
@@ -282,14 +268,11 @@ ganv_box_draw(GanvItem* item,
 	}
 
 	GanvItemClass* item_class = GANV_ITEM_CLASS(parent_class);
-	item_class->draw(item, cr, cx, cy, width, height);
+	item_class->draw(item, cr, cx, cy, cw, ch);
 }
 
 static double
-ganv_box_point(GanvItem* item,
-               double x, double y,
-               int cx, int cy,
-               GanvItem** actual_item)
+ganv_box_point(GanvItem* item, double x, double y, GanvItem** actual_item)
 {
 	GanvBox*     box  = GANV_BOX(item);
 	GanvBoxImpl* impl = box->impl;
@@ -341,13 +324,12 @@ ganv_box_is_within(const GanvNode* self,
 	             "y2", &by2,
 	             NULL);
 
-	ganv_item_i2w(GANV_ITEM(self), &bx1, &by1);
-	ganv_item_i2w(GANV_ITEM(self), &bx2, &by2);
+	ganv_item_i2w_pair(GANV_ITEM(self), &bx1, &by1, &bx2, &by2);
 
 	return (   bx1 >= x1
-	        && by2 >= y1
-	        && bx2 <= x2
-	        && by2 <= y2);
+	           && by2 >= y1
+	           && bx2 <= x2
+	           && by2 <= y2);
 }
 
 static void
@@ -479,17 +461,16 @@ ganv_box_class_init(GanvBoxClass* klass)
 void
 ganv_box_normalize(GanvBox* box)
 {
-	GanvBoxCoords* coords = &box->impl->coords;
-
-	const double x1 = coords->x1;
-	const double y1 = coords->y1;
-	const double x2 = coords->x2;
-	const double y2 = coords->y2;
-
-	coords->x1 = MIN(x1, x2);
-	coords->y1 = MIN(y1, y2);
-	coords->x2 = MAX(x1, x2);
-	coords->y2 = MAX(y1, y2);
+	if (box->impl->coords.x2 < box->impl->coords.x1) {
+		const double tmp = box->impl->coords.x1;
+		box->impl->coords.x1 = box->impl->coords.x2;
+		box->impl->coords.x2 = tmp;
+	}
+	if (box->impl->coords.y2 < box->impl->coords.y1) {
+		const double tmp = box->impl->coords.y1;
+		box->impl->coords.y1 = box->impl->coords.y2;
+		box->impl->coords.y2 = tmp;
+	}
 }
 
 double

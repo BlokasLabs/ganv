@@ -16,7 +16,9 @@
 #ifndef GANV_GROUP_H
 #define GANV_GROUP_H
 
-#include "ganv/canvas-base.h"
+#include "ganv/item.h"
+
+G_BEGIN_DECLS
 
 /* Based on GnomeCanvasGroup, by Federico Mena <federico@nuclecu.unam.mx>
  * and Raph Levien <raph@gimp.org>
@@ -31,20 +33,23 @@
 #define GANV_GROUP_GET_CLASS(obj)  (G_TYPE_INSTANCE_GET_CLASS((obj), GANV_TYPE_GROUP, GanvGroupClass))
 
 typedef struct _GanvGroup      GanvGroup;
+typedef struct _GanvGroupImpl  GanvGroupImpl;
 typedef struct _GanvGroupClass GanvGroupClass;
 
 struct _GanvGroup {
-	GanvItem item;
-
-	/* Children of the group */
-	GList* item_list;
-	GList* item_list_end;
+	GanvItem       item;
+	GanvGroupImpl* impl;
 };
 
 struct _GanvGroupClass {
 	GanvItemClass parent_class;
+
+	/* Reserved for future expansion */
+	gpointer spare_vmethods[4];
 };
 
 GType ganv_group_get_type(void) G_GNUC_CONST;
+
+G_END_DECLS
 
 #endif  /* GANV_GROUP_H */

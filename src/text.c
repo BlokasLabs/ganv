@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -20,7 +20,6 @@
 
 #include <gtk/gtkstyle.h>
 
-#include "ganv/canvas-base.h"
 #include "ganv/canvas.h"
 #include "ganv/text.h"
 
@@ -91,7 +90,7 @@ ganv_text_layout(GanvText* text)
 {
 	GanvTextImpl* impl      = text->impl;
 	GanvItem*     item      = GANV_ITEM(text);
-	GanvCanvas*   canvas    = GANV_CANVAS(item->canvas);
+	GanvCanvas*   canvas    = ganv_item_get_canvas(item);
 	GtkWidget*    widget    = GTK_WIDGET(canvas);
 	double        font_size = ganv_canvas_get_font_size(canvas);
 	guint         color     = 0xFFFFFFFF;
@@ -165,8 +164,8 @@ ganv_text_set_property(GObject*      object,
 		free(impl->text);
 		impl->text = g_value_dup_string(value);
 		impl->needs_layout = TRUE;
-		if (GANV_IS_NODE(GANV_ITEM(text)->parent)) {
-			ganv_node_resize(GANV_NODE(GANV_ITEM(text)->parent));
+		if (GANV_IS_NODE(GANV_ITEM(text)->impl->parent)) {
+			ganv_node_resize(GANV_NODE(GANV_ITEM(text)->impl->parent));
 		}
 		break;
 	default:
@@ -217,10 +216,10 @@ ganv_text_bounds_item(GanvItem* item,
 		ganv_text_layout(text);
 	}
 
-	*x1 = MIN(impl->coords.x, impl->coords.x + impl->coords.width);
-	*y1 = MIN(impl->coords.y, impl->coords.y + impl->coords.height);
-	*x2 = MAX(impl->coords.x, impl->coords.x + impl->coords.width);
-	*y2 = MAX(impl->coords.y, impl->coords.y + impl->coords.height);
+	*x1 = impl->coords.x;
+	*y1 = impl->coords.y;
+	*x2 = impl->coords.x + impl->coords.width;
+	*y2 = impl->coords.y + impl->coords.height;
 }
 
 static void
@@ -229,32 +228,23 @@ ganv_text_bounds(GanvItem* item,
                  double* x2, double* y2)
 {
 	ganv_text_bounds_item(item, x1, y1, x2, y2);
-	ganv_item_i2w(item->parent, x1, y1);
-	ganv_item_i2w(item->parent, x2, y2);
 }
 
 static void
 ganv_text_update(GanvItem* item, int flags)
 {
-	double x1, y1, x2, y2;
-	ganv_text_bounds(item, &x1, &y1, &x2, &y2);
-
-	// I have no idea why this is necessary
-	item->x1 = x1;
-	item->y1 = y1;
-	item->x2 = x2;
-	item->y2 = y2;
-
 	parent_class->update(item, flags);
 
-	ganv_canvas_base_request_redraw(item->canvas, x1, y1, x2, y2);
+	// Update world-relative bounding box
+	ganv_text_bounds(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
+	ganv_item_i2w_pair(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
+
+	ganv_canvas_request_redraw_w(
+		item->impl->canvas, item->impl->x1, item->impl->y1, item->impl->x2, item->impl->y2);
 }
 
 static double
-ganv_text_point(GanvItem* item,
-                double x, double y,
-                int cx, int cy,
-                GanvItem** actual_item)
+ganv_text_point(GanvItem* item, double x, double y, GanvItem** actual_item)
 {
 	*actual_item = NULL;
 
@@ -290,9 +280,7 @@ ganv_text_point(GanvItem* item,
 
 static void
 ganv_text_draw(GanvItem* item,
-               cairo_t* cr,
-               int x, int y,
-               int width, int height)
+               cairo_t* cr, double cx, double cy, double cw, double ch)
 {
 	GanvText*     text = GANV_TEXT(item);
 	GanvTextImpl* impl = text->impl;

@@ -39,9 +39,12 @@ struct _GanvPort {
 
 struct _GanvPortClass {
 	GanvBoxClass parent_class;
+
+	/* Reserved for future expansion */
+	gpointer spare_vmethods[4];
 };
 
-GType ganv_port_get_type(void);
+GType ganv_port_get_type(void) G_GNUC_CONST;
 
 GanvPort*
 ganv_port_new(GanvModule* module,
@@ -49,8 +52,8 @@ ganv_port_new(GanvModule* module,
               const char* first_prop_name, ...);
 
 void
-ganv_port_set_direction(GanvPort*     port,
-                        GanvDirection direction);
+ganv_port_set_value_label(GanvPort*   port,
+                          const char* str);
 
 void
 ganv_port_show_control(GanvPort* port);
@@ -61,6 +64,10 @@ ganv_port_hide_control(GanvPort* port);
 void
 ganv_port_set_control_is_toggle(GanvPort* port,
                                 gboolean  is_toggle);
+
+void
+ganv_port_set_control_is_integer(GanvPort* port,
+                                 gboolean  is_integer);
 
 void
 ganv_port_set_control_value(GanvPort* port,

@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2011 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -27,7 +27,7 @@ typedef gpointer gobject;
 		if (field != tmp) { \
 			field = tmp; \
 			GanvItem* item = GANV_ITEM(object); \
-			if (item->canvas) { \
+			if (item->impl->canvas) { \
 				ganv_item_request_update(item); \
 			} \
 		} \

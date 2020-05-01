@@ -19,7 +19,6 @@
 #include <glib.h>
 #include <assert.h>
 
-#include "ganv/canvas-base.h"
 #include "ganv/node.h"
 #include "ganv/Item.hpp"
 
@@ -38,34 +37,33 @@ public:
 		: Item(GANV_ITEM(g_object_ref(gobj)))
 	{
 		g_signal_connect(gobj, "moved", G_CALLBACK(on_moved), this);
-		CONNECT_PROP_SIGNAL(gobj, selected,
-		                    on_notify<gboolean>, &Node::on_selected)
+		CONNECT_PROP_SIGNAL(gobj, selected, on_notify_bool, &Node::on_selected)
 	}
 
 	~Node() {
 		g_object_unref(_gobj);
 	}
 
-	RW_PROPERTY(const char*, label)
-	RW_PROPERTY(double, dash_length)
-	RW_PROPERTY(double, dash_offset)
-	RW_PROPERTY(double, border_width)
-	RW_PROPERTY(guint, fill_color)
-	RW_PROPERTY(guint, border_color)
 	RW_PROPERTY(gboolean, can_tail)
 	RW_PROPERTY(gboolean, can_head)
+	RW_PROPERTY(gboolean, is_source)
+
+	gboolean is_within(double x1, double y1, double x2, double y2) const {
+		return ganv_node_is_within(gobj(), x1, y1, x2, y2);
+	}
+	
+	RW_PROPERTY(const char*, label)
+	RW_PROPERTY(double, border_width)
+	RW_PROPERTY(double, dash_length)
+	RW_PROPERTY(double, dash_offset)
+	RW_PROPERTY(guint, fill_color)
+	RW_PROPERTY(guint, border_color)
 	RW_PROPERTY(gboolean, selected)
 	RW_PROPERTY(gboolean, highlighted)
 	RW_PROPERTY(gboolean, draggable)
+	RW_PROPERTY(gboolean, grabbed)
 
 	RW_OBJECT_PROPERTY(Node*, partner);
-
-	METHOD1(ganv_node, tick, double, seconds);
-
-	virtual gboolean is_within(double x1, double y1,
-	                           double x2, double y2) const {
-		return ganv_node_is_within(gobj(), x1, y1, x2, y2);
-	}
 
 	GanvNode*       gobj()       { return GANV_NODE(_gobj); }
 	const GanvNode* gobj() const { return GANV_NODE(_gobj); }
@@ -86,11 +84,20 @@ private:
 		Glib::wrap(node)->_signal_moved.emit(x, y);
 	}
 
+	/* GCC 4.6 can't handle this
 	template<typename T>
 	static void on_notify(GObject* gobj, GParamSpec* pspec, gpointer signal) {
 		T value;
 		g_object_get(gobj, g_param_spec_get_name(pspec), &value, NULL);
 		((sigc::signal<bool, T>*)signal)->emit(value);
+	}
+	*/
+	static void on_notify_bool(GObject*    gobj,
+	                           GParamSpec* pspec,
+	                           gpointer    signal) {
+		gboolean value;
+		g_object_get(gobj, g_param_spec_get_name(pspec), &value, NULL);
+		((sigc::signal<bool, gboolean>*)signal)->emit(value);
 	}
 };
 

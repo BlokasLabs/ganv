@@ -132,29 +132,24 @@ class BuildContext(Context.Context):
 				raise Errors.WafError('Version mismatch! reconfigure the project')
 			for t in env['tools']:
 				self.setup(**t)
-		f=None
+		dbfn=os.path.join(self.variant_dir,Context.DBFILE)
 		try:
-			dbfn=os.path.join(self.variant_dir,Context.DBFILE)
+			data=Utils.readf(dbfn,'rb')
+		except(IOError,EOFError):
+			Logs.debug('build: Could not load the build cache %s (missing)'%dbfn)
+		else:
 			try:
-				f=open(dbfn,'rb')
-			except(IOError,EOFError):
-				Logs.debug('build: Could not load the build cache %s (missing)'%dbfn)
-			else:
+				waflib.Node.pickle_lock.acquire()
+				waflib.Node.Nod3=self.node_class
 				try:
-					waflib.Node.pickle_lock.acquire()
-					waflib.Node.Nod3=self.node_class
-					try:
-						data=cPickle.load(f)
-					except Exception ,e:
-						Logs.debug('build: Could not pickle the build cache %s: %r'%(dbfn,e))
-					else:
-						for x in SAVED_ATTRS:
-							setattr(self,x,data[x])
-				finally:
-					waflib.Node.pickle_lock.release()
-		finally:
-			if f:
-				f.close()
+					data=cPickle.loads(data)
+				except Exception ,e:
+					Logs.debug('build: Could not pickle the build cache %s: %r'%(dbfn,e))
+				else:
+					for x in SAVED_ATTRS:
+						setattr(self,x,data[x])
+			finally:
+				waflib.Node.pickle_lock.release()
 		self.init_dirs()
 	def store(self):
 		data={}
@@ -164,18 +159,13 @@ class BuildContext(Context.Context):
 		try:
 			waflib.Node.pickle_lock.acquire()
 			waflib.Node.Nod3=self.node_class
-			f=None
-			try:
-				f=open(db+'.tmp','wb')
-				cPickle.dump(data,f,-1)
-			finally:
-				if f:
-					f.close()
+			x=cPickle.dumps(data,-1)
 		finally:
 			waflib.Node.pickle_lock.release()
+		Utils.writef(db+'.tmp',x,m='wb')
 		try:
 			st=os.stat(db)
-			os.unlink(db)
+			os.remove(db)
 			if not Utils.is_win32:
 				os.chown(db+'.tmp',st.st_uid,st.st_gid)
 		except(AttributeError,OSError):
@@ -481,7 +471,6 @@ class inst(Task.Task):
 		for x,y in zip(self.source,self.inputs):
 			if self.relative_trick:
 				destfile=os.path.join(destpath,y.path_from(self.path))
-				Utils.check_dir(os.path.dirname(destfile))
 			else:
 				destfile=os.path.join(destpath,y.name)
 			self.generator.bld.do_install(y.abspath(),destfile,self.chmod)
@@ -490,7 +479,10 @@ class inst(Task.Task):
 		self.generator.bld.do_install(self.inputs[0].abspath(),destfile,self.chmod)
 	def exec_symlink_as(self):
 		destfile=self.get_install_path()
-		self.generator.bld.do_link(self.link,destfile)
+		src=self.link
+		if self.relative_trick:
+			src=os.path.relpath(src,os.path.dirname(destfile))
+		self.generator.bld.do_link(src,destfile)
 class InstallContext(BuildContext):
 	'''installs the targets on the system'''
 	cmd='install'
@@ -579,7 +571,7 @@ class InstallContext(BuildContext):
 		if add:self.add_to_group(tsk)
 		self.run_task_now(tsk,postpone)
 		return tsk
-	def symlink_as(self,dest,src,env=None,cwd=None,add=True,postpone=True):
+	def symlink_as(self,dest,src,env=None,cwd=None,add=True,postpone=True,relative_trick=False):
 		if Utils.is_win32:
 			return
 		tsk=inst(env=env or self.env)
@@ -588,6 +580,7 @@ class InstallContext(BuildContext):
 		tsk.path=cwd or self.path
 		tsk.source=[]
 		tsk.link=src
+		tsk.relative_trick=relative_trick
 		tsk.exec_task=tsk.exec_symlink_as
 		if add:self.add_to_group(tsk)
 		self.run_task_now(tsk,postpone)
@@ -620,7 +613,7 @@ class UninstallContext(InstallContext):
 	def do_link(self,src,tgt):
 		try:
 			if not self.progress_bar:
-				Logs.info('- unlink %s'%tgt)
+				Logs.info('- remove %s'%tgt)
 			os.remove(tgt)
 		except OSError:
 			pass
@@ -654,7 +647,9 @@ class CleanContext(BuildContext):
 	def clean(self):
 		Logs.debug('build: clean called')
 		if self.bldnode!=self.srcnode:
-			lst=[self.root.find_or_declare(f)for f in self.env[CFG_FILES]]
+			lst=[]
+			for e in self.all_envs.values():
+				lst.extend(self.root.find_or_declare(f)for f in e[CFG_FILES])
 			for n in self.bldnode.ant_glob('**/*',excl='.lock* *conf_check_*/** config.log c4che/*',quiet=True):
 				if n in lst:
 					continue

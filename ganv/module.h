@@ -31,7 +31,7 @@ G_BEGIN_DECLS
 #define GANV_MODULE_GET_CLASS(obj)  (GTK_CHECK_GET_CLASS((obj), GANV_TYPE_MODULE, GanvModuleClass))
 
 typedef struct _GanvModuleClass GanvModuleClass;
-typedef struct _GanvModuleImpl GanvModuleImpl;
+typedef struct _GanvModuleImpl  GanvModuleImpl;
 
 typedef void (*GanvPortFunc)(GanvPort* port, void* data);
 
@@ -42,9 +42,12 @@ struct _GanvModule {
 
 struct _GanvModuleClass {
 	GanvBoxClass parent_class;
+
+	/* Reserved for future expansion */
+	gpointer spare_vmethods[4];
 };
 
-GType ganv_module_get_type(void);
+GType ganv_module_get_type(void) G_GNUC_CONST;
 
 GanvModule*
 ganv_module_new(GanvCanvas* canvas,
@@ -55,6 +58,9 @@ ganv_module_num_ports(const GanvModule* module);
 
 /**
  * ganv_module_get_port:
+ *
+ * Get a port by index.
+ *
  * Return value: (transfer none): The port on @module at @index.
  */
 GanvPort*
@@ -68,16 +74,10 @@ double
 ganv_module_get_empty_port_depth(const GanvModule* module);
 
 void
-ganv_module_set_icon(GanvModule* module,
-                     GdkPixbuf*  icon);
+ganv_module_embed(GanvModule* module, GtkWidget* widget);
 
 void
-ganv_module_embed(GanvModule* module,
-                  GtkWidget*  widget);
-
-void
-ganv_module_set_direction(GanvModule*   module,
-                          GanvDirection direction);
+ganv_module_set_direction(GanvModule* module, GanvDirection direction);
 
 /**
  * ganv_module_for_each_port:
