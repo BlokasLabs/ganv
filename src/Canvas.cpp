@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2016 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -19,6 +19,7 @@
  */
 
 #define _POSIX_C_SOURCE 200809L // strdup
+#define _XOPEN_SOURCE   600 // isascii on BSD
 
 #include <math.h>
 #include <stdio.h>
@@ -57,7 +58,12 @@
 #include "./ganv-private.h"
 #include "./gettext.h"
 
-#if defined(HAVE_AGRAPH_2_20) || defined(HAVE_AGRAPH_2_30)
+#ifdef HAVE_AGRAPH
+// Deal with graphviz API amateur hour...
+#    define _DLL_BLD 0
+#    define _dll_import 0
+#    define _BLD_cdt 0
+#    define _PACKAGE_ast 0
 #    include <gvc.h>
 #endif
 #ifdef GANV_FDGL
@@ -136,7 +142,7 @@ typedef std::set<GanvNode*> Items;
 	for (SelectedPorts::iterator p = _selected_ports.begin(); \
 	     p != _selected_ports.end(); ++p)
 
-#if defined(HAVE_AGRAPH_2_20) || defined(HAVE_AGRAPH_2_30)
+#ifdef HAVE_AGRAPH
 class GVNodes : public std::map<GanvNode*, Agnode_t*> {
 public:
 	GVNodes() : gvc(0), G(0) {}
@@ -186,6 +192,7 @@ panic_root_destroyed(GtkObject* object, gpointer data)
 struct GanvCanvasImpl {
 	GanvCanvasImpl(GanvCanvas* canvas)
 		: _gcanvas(canvas)
+		, _wrapper(NULL)
 		, _connect_port(NULL)
 		, _last_selected_port(NULL)
 		, _drag_edge(NULL)
@@ -246,24 +253,33 @@ struct GanvCanvasImpl {
 		this->left_grabbed_item    = FALSE;
 		this->in_repick            = FALSE;
 		this->locked               = FALSE;
+		this->exporting            = FALSE;
 
 #ifdef GANV_FDGL
 		this->layout_idle_id = 0;
+		this->layout_energy  = 0.4;
 		this->sprung_layout  = FALSE;
 #endif
 
-		_animate_idle_id = g_timeout_add(120, on_animate_timeout, this);
+		_animate_idle_id = 0;
+
+		_port_order.port_cmp = NULL;
+		_port_order.data     = NULL;
 
 		gtk_layout_set_hadjustment(GTK_LAYOUT(canvas), NULL);
 		gtk_layout_set_vadjustment(GTK_LAYOUT(canvas), NULL);
 
-		_wrapper_key = g_quark_from_string("ganvmm");
 		_move_cursor = gdk_cursor_new(GDK_FLEUR);
 	}
 
 	~GanvCanvasImpl()
 	{
-		while (g_idle_remove_by_data(this)) ;
+		if (_animate_idle_id) {
+			g_source_remove(_animate_idle_id);
+			_animate_idle_id = 0;
+		}
+
+		while (g_idle_remove_by_data(this)) {}
 		ganv_canvas_clear(_gcanvas);
 		gdk_cursor_unref(_move_cursor);
 	}
@@ -285,7 +301,7 @@ struct GanvCanvasImpl {
 
 	void unselect_ports();
 
-#if defined(HAVE_AGRAPH_2_20) || defined(HAVE_AGRAPH_2_30)
+#ifdef HAVE_AGRAPH
 	GVNodes layout_dot(const std::string& filename);
 #endif
 
@@ -323,10 +339,12 @@ struct GanvCanvasImpl {
 
 	void ports_joined(GanvPort* port1, GanvPort* port2);
 	void port_clicked(GdkEvent* event, GanvPort* port);
+	void highlight_port(GanvPort* port, bool highlight);
 
 	void move_contents_to_internal(double x, double y, double min_x, double min_y);
 
-	GanvCanvas* _gcanvas;
+	GanvCanvas*   _gcanvas;
+	Ganv::Canvas* _wrapper;
 
 	Items         _items;       ///< Items on this canvas
 	Edges         _edges;       ///< Edges ordered (src, dst)
@@ -347,10 +365,11 @@ struct GanvCanvasImpl {
 	enum DragState { NOT_DRAGGING, EDGE, SCROLL, SELECT };
 	DragState      _drag_state;
 
-	GQuark     _wrapper_key;
 	GdkCursor* _move_cursor;
 	guint      _animate_idle_id;
-	
+
+	PortOrderCtx _port_order;
+
 	/* Root canvas item */
 	GanvItem* root;
 
@@ -447,16 +466,20 @@ struct GanvCanvasImpl {
 	/* Disable changes to canvas */
 	gboolean locked;
 
+	/* True if the current draw is an export */
+	gboolean exporting;
+
 #ifdef GANV_FDGL
 	guint    layout_idle_id;
+	gdouble  layout_energy;
 	gboolean sprung_layout;
 #endif
 };
 
 typedef struct {
-	GanvItem      item;
-	GanvEdgeImpl* impl;
-	GanvEdgeImpl  impl_data;
+	GanvItem         item;
+	GanvEdgePrivate* impl;
+	GanvEdgePrivate  impl_data;
 } GanvEdgeKey;
 
 static void
@@ -535,7 +558,7 @@ select_edges(GanvPort* port, void* data)
 	}
 }
 
-#if defined(HAVE_AGRAPH_2_20) || defined(HAVE_AGRAPH_2_30)
+#ifdef HAVE_AGRAPH
 static void
 gv_set(void* subject, const char* key, double value)
 {
@@ -553,15 +576,7 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 
 	GVC_t* gvc = gvContext();
 
-#ifndef HAVE_AGRAPH_2_30
-#define agstrdup_html(g, str) agstrdup_html(str)
-#define agedge(g, t, h, name, flag) agedge(g, t, h)
-#define agnode(g, name, flag) agnode(g, name)
-#define agattr(g, t, k, v) agraphattr(g, k, v)
-	Agraph_t* G = agopen((char*)"g", AGDIGRAPH);
-#else
 	Agraph_t* G = agopen((char*)"g", Agdirected, NULL);
-#endif
 
 	agsafeset(G, (char*)"splines", (char*)"false", (char*)"");
 	agsafeset(G, (char*)"compound", (char*)"true", (char*)"");
@@ -587,7 +602,7 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 		ss.str("");
 		ss << "n" << id++;
 		const std::string node_id = ss.str();
-		
+
 		Agnode_t* node = agnode(G, strdup(node_id.c_str()), true);
 		nodes.insert(std::make_pair(*i, node));
 
@@ -624,7 +639,7 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 				ss.str("");
 				ss << ganv_box_get_height(GANV_BOX(port));// / dpp * 1.333333;
 				cell += " HEIGHT=\"" + ss.str() + "\"";
-			
+
 				cell += ">";
 				const char* label = ganv_node_get_label(GANV_NODE(port));
 				if (label && flow_right) {
@@ -639,12 +654,12 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 				} else {
 					outputs += cell;
 				}
-				
+
 				nodes.insert(std::make_pair(GANV_NODE(port), node));
 			}
 
 			const unsigned n_cols = std::max(n_inputs, n_outputs);
-			
+
 			std::string html = "<TABLE CELLPADDING=\"0\" CELLSPACING=\"0\">";
 
 			// Input row (down flow only)
@@ -680,7 +695,7 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 				html += std::string("<TR>") + outputs + "</TR>";
 			}
 			html += "</TABLE>";
-			
+
 			char* html_label_str = agstrdup_html(G, (char*)html.c_str());
 
 			agsafeset(node, (char*)"label", (char*)html_label_str, (char*)"");
@@ -699,7 +714,7 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 			if (ganv_node_get_dash_length(GANV_NODE(*i)) > 0.0) {
 				agsafeset(node, (char*)"style", (char*)"dashed", (char*)"");
 			}
-				
+
 			const char* label = ganv_node_get_label(GANV_NODE(*i));
 			if (label) {
 				agsafeset(node, (char*)"label", (char*)label, (char*)"");
@@ -727,6 +742,9 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 				ss.str((char*)"");
 				ss << edge->impl->head << (flow_right ? ":w" : ":n");
 				agsafeset(e, (char*)"headport", (char*)ss.str().c_str(), (char*)"");
+			}
+			if (!ganv_edge_get_constraining(edge)) {
+				agsafeset(e, (char*)"constraint", (char*)"false", (char*)"");
 			}
 		} else {
 			std::cerr << "Unable to find graphviz node" << std::endl;
@@ -760,6 +778,18 @@ GanvCanvasImpl::layout_dot(const std::string& filename)
 }
 #endif
 
+inline uint64_t
+get_monotonic_time()
+{
+#if GLIB_CHECK_VERSION(2, 28, 0)
+	return g_get_monotonic_time();
+#else
+	GTimeVal time;
+	g_get_current_time(&time);
+	return time.tv_sec + time.tv_usec;
+#endif
+}
+
 #ifdef GANV_FDGL
 
 inline Region
@@ -788,25 +818,12 @@ apply_force(GanvNode* a, GanvNode* b, const Vector& f)
 	b->impl->force = vec_sub(b->impl->force, f);
 }
 
-inline uint64_t
-get_monotonic_time()
-{
-#if GLIB_CHECK_VERSION(2, 28, 0)
-	return g_get_monotonic_time();
-#else
-	GTimeVal time;
-	g_get_current_time(&time);
-	return time.tv_sec + time.tv_usec;
-#endif
-}
-
 gboolean
 GanvCanvasImpl::layout_iteration()
 {
 	if (_drag_state == EDGE) {
 		return FALSE;  // Canvas is locked, halt layout process
-	}
-	if (!sprung_layout) {
+	} else if (!sprung_layout) {
 		return FALSE;  // We shouldn't be running at all
 	}
 
@@ -845,8 +862,12 @@ GanvCanvasImpl::layout_calculate(double dur, bool update)
 	// Calculate attractive spring forces for edges
 	FOREACH_EDGE(_edges, i) {
 		const GanvEdge* const edge = *i;
-		GanvNode*             tail = ganv_edge_get_tail(edge);
-		GanvNode*             head = ganv_edge_get_head(edge);
+		if (!ganv_edge_get_constraining(edge)) {
+			continue;
+		}
+
+		GanvNode* tail = ganv_edge_get_tail(edge);
+		GanvNode* head = ganv_edge_get_head(edge);
 		if (GANV_IS_PORT(tail)) {
 			tail = GANV_NODE(ganv_port_get_module(GANV_PORT(tail)));
 		}
@@ -917,8 +938,6 @@ GanvCanvasImpl::layout_calculate(double dur, bool update)
 
 		GanvNode* const node = *i;
 
-		static const float damp = 0.3;  // Velocity damping
-
 		if (node->impl->grabbed ||
 		    (!node->impl->connected && !ganv_node_get_partner(node))) {
 			node->impl->vel.x = 0.0;
@@ -926,7 +945,7 @@ GanvCanvasImpl::layout_calculate(double dur, bool update)
 		} else {
 			node->impl->vel = vec_add(node->impl->vel,
 			                          vec_mult(node->impl->force, dur));
-			node->impl->vel = vec_mult(node->impl->vel, damp);
+			node->impl->vel = vec_mult(node->impl->vel, layout_energy);
 
 			static const double MAX_VEL   = 1000.0;
 			static const double MIN_COORD = 4.0;
@@ -938,7 +957,7 @@ GanvCanvasImpl::layout_calculate(double dur, bool update)
 					vec_mult(node->impl->vel, 1.0 / vel_mag),
 					MAX_VEL);
 			}
-				                           
+
 			// Update position
 			GanvItem*    item = &node->item;
 			const double x0   = item->impl->x;
@@ -972,6 +991,7 @@ GanvCanvasImpl::layout_calculate(double dur, bool update)
 		}
 	}
 
+	layout_energy *= 0.999;
 	return n_moved > 0;
 }
 
@@ -1385,17 +1405,14 @@ GanvCanvasImpl::connect_drag_handler(GdkEvent* event)
 				} else {
 					// Connect to selected ports
 					selection_joined_with(_connect_port);
-					unselect_ports();
 					_connect_port = NULL;
 				}
 			} else {  // drag ended on different port
 				ports_joined(_connect_port, GANV_PORT(joinee));
-				unselect_ports();
 				_connect_port = NULL;
 			}
 		}
 
-		unselect_ports();
 		end_connect_drag();
 		return true;
 	}
@@ -1407,7 +1424,7 @@ void
 GanvCanvasImpl::end_connect_drag()
 {
 	if (_connect_port) {
-		g_object_set(G_OBJECT(_connect_port), "highlighted", FALSE, NULL);
+		highlight_port(_connect_port, false);
 	}
 	gtk_object_destroy(GTK_OBJECT(_drag_edge));
 	gtk_object_destroy(GTK_OBJECT(_drag_node));
@@ -1435,7 +1452,7 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 			double port_y = event->button.y;
 			ganv_item_w2i(GANV_ITEM(port), &port_x, &port_y);
 
-			if (module && port->impl->control &&
+			if (_selected_ports.empty() && module && port->impl->control &&
 			    (port->impl->is_input ||
 			     (port->impl->is_controllable &&
 			      port_x < ganv_box_get_width(GANV_BOX(port)) / 2.0))) {
@@ -1513,6 +1530,8 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 			}
 			ganv_port_set_control_value_internal(port, value);
 			return true;
+		} else if (port_dragging) {
+			return true;
 		}
 		break;
 
@@ -1524,7 +1543,6 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 		if (port_dragging) {
 			if (_connect_port) { // dragging
 				ports_joined(port, _connect_port);
-				unselect_ports();
 			} else {
 				port_clicked(event, port);
 			}
@@ -1545,7 +1563,7 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 		gboolean selected;
 		g_object_get(G_OBJECT(port), "selected", &selected, NULL);
 		if (!control_dragging && !selected) {
-			g_object_set(G_OBJECT(port), "highlighted", TRUE, NULL);
+			highlight_port(port, true);
 			return true;
 		}
 		break;
@@ -1562,7 +1580,7 @@ GanvCanvasImpl::port_event(GdkEvent* event, GanvPort* port)
 				NULL, event->crossing.time);
 			return true;
 		} else if (!control_dragging) {
-			g_object_set(G_OBJECT(port), "highlighted", FALSE, NULL);
+			highlight_port(port, false);
 			return true;
 		}
 		break;
@@ -1582,8 +1600,8 @@ GanvCanvasImpl::ports_joined(GanvPort* port1, GanvPort* port2)
 		return;
 	}
 
-	g_object_set(G_OBJECT(port1), "highlighted", FALSE, NULL);
-	g_object_set(G_OBJECT(port2), "highlighted", FALSE, NULL);
+	highlight_port(port1, false);
+	highlight_port(port2, false);
 
 	GanvNode* src_node;
 	GanvNode* dst_node;
@@ -1614,10 +1632,21 @@ GanvCanvasImpl::port_clicked(GdkEvent* event, GanvPort* port)
 	if (!modded && _last_selected_port &&
 	    _last_selected_port->impl->is_input != port->impl->is_input) {
 		selection_joined_with(port);
-		unselect_ports();
 	} else {
 		select_port_toggle(port, event->button.state);
 	}
+}
+
+void
+GanvCanvasImpl::highlight_port(GanvPort* port, bool highlight)
+{
+	g_object_set(G_OBJECT(port), "highlighted", highlight, NULL);
+	ganv_canvas_for_each_edge_on(_gcanvas,
+	                             GANV_NODE(port),
+	                             (highlight
+	                              ? (GanvEdgeFunc)ganv_edge_highlight
+	                              : (GanvEdgeFunc)ganv_edge_unhighlight),
+	                             NULL);
 }
 
 /* Update animated "rubber band" selection effect. */
@@ -1625,6 +1654,9 @@ gboolean
 GanvCanvasImpl::on_animate_timeout(gpointer data)
 {
 	GanvCanvasImpl* impl = (GanvCanvasImpl*)data;
+	if (!impl->pixmap_gc) {
+		return FALSE;  // Unrealized
+	}
 
 	const double seconds = get_monotonic_time() / 1000000.0;
 
@@ -1693,7 +1725,7 @@ on_disconnect(GanvCanvas* canvas, GanvNode* tail, GanvNode* head, void* data)
 Canvas::Canvas(double width, double height)
 	: _gobj(GANV_CANVAS(ganv_canvas_new(width, height)))
 {
-	g_object_set_qdata(G_OBJECT(_gobj->impl->_gcanvas), wrapper_key(), this);
+	ganv_canvas_set_wrapper(_gobj, this);
 
 	g_signal_connect_after(ganv_canvas_root(_gobj), "event",
 	                       G_CALLBACK(on_event_after), this);
@@ -1743,12 +1775,6 @@ Canvas::get_edge(Node* tail, Node* head) const
 	return NULL;
 }
 
-GQuark
-Canvas::wrapper_key()
-{
-	return _gobj->impl->_wrapper_key;
-}
-
 } // namespace Ganv
 
 extern "C" {
@@ -1759,7 +1785,8 @@ extern "C" {
 #include "./color.h"
 #include "./gettext.h"
 
-G_DEFINE_TYPE(GanvCanvas, ganv_canvas, GTK_TYPE_LAYOUT)
+G_DEFINE_TYPE_WITH_CODE(GanvCanvas, ganv_canvas, GTK_TYPE_LAYOUT,
+                        G_ADD_PRIVATE(GanvCanvas))
 
 enum {
 	PROP_0,
@@ -1785,7 +1812,7 @@ ganv_canvas_init(GanvCanvas* canvas)
 	GTK_WIDGET_SET_FLAGS(canvas, GTK_CAN_FOCUS);
 
 	canvas->impl = new GanvCanvasImpl(canvas);
-	
+
 	g_signal_connect(G_OBJECT(ganv_canvas_root(canvas)),
 	                 "event", G_CALLBACK(on_canvas_event), canvas->impl);
 }
@@ -1858,8 +1885,6 @@ ganv_canvas_class_init(GanvCanvasClass* klass)
 	GtkWidgetClass* widget_class  = (GtkWidgetClass*)klass;
 
 	canvas_parent_class = GTK_LAYOUT_CLASS(g_type_class_peek_parent(klass));
-
-	g_type_class_add_private(klass, sizeof(GanvCanvasImpl));
 
 	gobject_class->set_property = ganv_canvas_set_property;
 	gobject_class->get_property = ganv_canvas_get_property;
@@ -1982,6 +2007,7 @@ ganv_canvas_contents_changed(GanvCanvas* canvas)
 {
 #ifdef GANV_FDGL
 	if (!canvas->impl->layout_idle_id && canvas->impl->sprung_layout) {
+		canvas->impl->layout_energy = 0.4;
 		canvas->impl->layout_idle_id = g_timeout_add_full(
 			G_PRIORITY_DEFAULT_IDLE,
 			33,
@@ -2150,6 +2176,7 @@ ganv_canvas_clear_selection(GanvCanvas* canvas)
 	}
 
 	GanvCanvasImpl::SelectedEdges edges(canvas->impl->_selected_edges);
+	canvas->impl->_selected_edges.clear();
 	FOREACH_SELECTED_EDGE(edges, c) {
 		ganv_item_set(GANV_ITEM(*c), "selected", FALSE, NULL);
 	}
@@ -2185,7 +2212,7 @@ select_if_ends_are_selected(GanvEdge* edge, void* data)
 		ganv_edge_set_selected(edge, TRUE);
 	}
 }
-	    
+
 static void
 unselect_edges(GanvPort* port, void* data)
 {
@@ -2500,8 +2527,8 @@ ganv_canvas_move_contents_to(GanvCanvas* canvas, double x, double y)
 
 void
 ganv_canvas_arrange(GanvCanvas* canvas)
-{	
-#if defined(HAVE_AGRAPH_2_20) || defined(HAVE_AGRAPH_2_30)
+{
+#ifdef HAVE_AGRAPH
 	GVNodes nodes = canvas->impl->layout_dot((char*)"");
 
 	double least_x=HUGE_VAL, least_y=HUGE_VAL, most_x=0, most_y=0;
@@ -2535,15 +2562,22 @@ ganv_canvas_arrange(GanvCanvas* canvas)
 		/* Dot node positions are supposedly node centers, but things only
 		   match up if x is interpreted as center and y as top...
 		*/
-		const double x = cx - (w / 2.0);
-		const double y = -cy - (h / 2.0);
+		double x = cx - (w / 2.0);
+		double y = -cy - (h / 2.0);
 
 		ganv_node_move_to(i->first, x, y);
 
+		if (GANV_IS_CIRCLE(i->first)) {
+			// Offset least x and y to avoid cutting off circles at origin
+			const double r = ganv_circle_get_radius(GANV_CIRCLE(i->first));
+			x -= r;
+			y -= r;
+		}
+
 		least_x = std::min(least_x, x);
 		least_y = std::min(least_y, y);
-		most_x  = std::max(most_x, x);
-		most_y  = std::max(most_y, y);
+		most_x  = std::max(most_x, x + w);
+		most_y  = std::max(most_y, y + h);
 	}
 
 	// Reset numeric locale to original value
@@ -2581,10 +2615,72 @@ ganv_canvas_arrange(GanvCanvas* canvas)
 #endif
 }
 
+int
+ganv_canvas_export_image(GanvCanvas* canvas,
+                         const char* filename,
+                         gboolean    draw_background)
+{
+	const char* ext = strrchr(filename, '.');
+	if (!ext) {
+		return 1;
+	} else if (!strcmp(ext, ".dot")) {
+		ganv_canvas_export_dot(canvas, filename);
+		return 0;
+	}
+
+	cairo_surface_t* rec_surface = cairo_recording_surface_create(
+		CAIRO_CONTENT_COLOR_ALPHA, NULL);
+
+	// Draw to recording surface
+	cairo_t* cr = cairo_create(rec_surface);
+	canvas->impl->exporting = TRUE;
+	(*GANV_ITEM_GET_CLASS(canvas->impl->root)->draw)(
+		canvas->impl->root, cr,
+		0, 0, canvas->impl->width, canvas->impl->height);
+	canvas->impl->exporting = FALSE;
+	cairo_destroy(cr);
+
+	// Get draw extent
+	double x, y, w, h;
+	cairo_recording_surface_ink_extents(rec_surface, &x, &y, &w, &h);
+
+	// Create image surface with the appropriate size
+	const double     pad   = GANV_CANVAS_PAD;
+	const double     img_w = w + pad * 2;
+	const double     img_h = h + pad * 2;
+	cairo_surface_t* img   = NULL;
+	if (!strcmp(ext, ".svg")) {
+		img = cairo_svg_surface_create(filename, img_w, img_h);
+	} else if (!strcmp(ext, ".pdf")) {
+		img = cairo_pdf_surface_create(filename, img_w, img_h);
+	} else if (!strcmp(ext, ".ps")) {
+		img = cairo_ps_surface_create(filename, img_w, img_h);
+	} else {
+		cairo_surface_destroy(rec_surface);
+		return 1;
+	}
+
+	// Draw recording to image surface
+	cr = cairo_create(img);
+	if (draw_background) {
+		double r, g, b, a;
+		color_to_rgba(DEFAULT_BACKGROUND_COLOR, &r, &g, &b, &a);
+		cairo_set_source_rgba(cr, r, g, b, a);
+		cairo_rectangle(cr, 0, 0, w + 2 * pad, h + 2 * pad);
+		cairo_fill(cr);
+	}
+	cairo_set_source_surface(cr, rec_surface, -x + pad, -y + pad);
+	cairo_paint(cr);
+	cairo_destroy(cr);
+	cairo_surface_destroy(rec_surface);
+	cairo_surface_destroy(img);
+	return 0;
+}
+
 void
 ganv_canvas_export_dot(GanvCanvas* canvas, const char* filename)
 {
-#if defined(HAVE_AGRAPH_2_20) || defined(HAVE_AGRAPH_2_30)
+#ifdef HAVE_AGRAPH
 	GVNodes nodes = canvas->impl->layout_dot(filename);
 	nodes.cleanup();
 #endif
@@ -2699,6 +2795,18 @@ ganv_canvas_new(double width, double height)
 	return canvas;
 }
 
+void
+ganv_canvas_set_wrapper(GanvCanvas* canvas, void* wrapper)
+{
+	canvas->impl->_wrapper = (Ganv::Canvas*)wrapper;
+}
+
+void*
+ganv_canvas_get_wrapper(GanvCanvas* canvas)
+{
+	return canvas->impl->_wrapper;
+}
+
 /* Map handler for the canvas */
 static void
 ganv_canvas_map(GtkWidget* widget)
@@ -2779,6 +2887,9 @@ ganv_canvas_realize(GtkWidget* widget)
 	canvas->impl->pixmap_gc = gdk_gc_new(canvas->layout.bin_window);
 
 	(*GANV_ITEM_GET_CLASS(canvas->impl->root)->realize)(canvas->impl->root);
+
+	canvas->impl->_animate_idle_id = g_timeout_add(
+		120, GanvCanvasImpl::on_animate_timeout, canvas->impl);
 }
 
 /* Unrealize handler for the canvas */
@@ -2788,6 +2899,12 @@ ganv_canvas_unrealize(GtkWidget* widget)
 	g_return_if_fail(GANV_IS_CANVAS(widget));
 
 	GanvCanvas* canvas = GANV_CANVAS(widget);
+
+	if (canvas->impl->_animate_idle_id) {
+		g_source_remove(canvas->impl->_animate_idle_id);
+		canvas->impl->_animate_idle_id = 0;
+	}
+	while (g_idle_remove_by_data(canvas->impl)) {}
 
 	shutdown_transients(canvas);
 
@@ -3580,6 +3697,15 @@ ganv_canvas_paint_rect(GanvCanvas* canvas, gint x0, gint y0, gint x1, gint y1)
 		double wx1, wy1, ww, wh;
 		ganv_canvas_c2w(canvas, draw_x1, draw_y1, &wx1, &wy1);
 		ganv_canvas_c2w(canvas, draw_width, draw_height, &ww, &wh);
+
+		// Draw background
+		double r, g, b, a;
+		color_to_rgba(DEFAULT_BACKGROUND_COLOR, &r, &g, &b, &a);
+		cairo_set_source_rgba(cr, r, g, b, a);
+		cairo_rectangle(cr, wx1, wy1, ww, wh);
+		cairo_fill(cr);
+
+		// Draw root group
 		(*GANV_ITEM_GET_CLASS(canvas->impl->root)->draw)(
 			canvas->impl->root, cr,
 			wx1, wy1, ww, wh);
@@ -3608,7 +3734,7 @@ ganv_canvas_expose(GtkWidget* widget, GdkEventExpose* event)
 
 	const int x2 = clip.x + clip.width;
 	const int y2 = clip.y + clip.height;
-	
+
 	if (canvas->impl->need_update || canvas->impl->need_redraw) {
 		/* Update or drawing is scheduled, so just mark exposed area as dirty */
 		ganv_canvas_request_redraw_c(canvas, clip.x, clip.y, x2, y2);
@@ -4030,6 +4156,29 @@ ganv_canvas_world_to_window(GanvCanvas* canvas, double worldx, double worldy,
 	if (winy) {
 		*winy = (canvas->impl->pixels_per_unit) * (worldy - canvas->impl->scroll_y1) + canvas->impl->zoom_yofs;
 	}
+}
+
+void
+ganv_canvas_set_port_order(GanvCanvas*       canvas,
+                           GanvPortOrderFunc port_cmp,
+                           void*             data)
+{
+	g_return_if_fail(GANV_IS_CANVAS(canvas));
+
+	canvas->impl->_port_order.port_cmp = port_cmp;
+	canvas->impl->_port_order.data     = data;
+}
+
+PortOrderCtx
+ganv_canvas_get_port_order(GanvCanvas* canvas)
+{
+	return canvas->impl->_port_order;
+}
+
+gboolean
+ganv_canvas_exporting(GanvCanvas* canvas)
+{
+	return canvas->impl->exporting;
 }
 
 } // extern "C"

@@ -1,14 +1,15 @@
 #!/usr/bin/env python
+
 import os
-import waflib.Options as Options
-import waflib.Utils as Utils
-import waflib.extras.autowaf as autowaf
+
+from waflib import Options, Utils
+from waflib.extras import autowaf
 
 # Library and package version (UNIX style major, minor, micro)
 # major increment <=> incompatible changes
 # minor increment <=> compatible changes (additions)
 # micro increment <=> no interface changes
-GANV_VERSION       = '1.4.2'
+GANV_VERSION       = '1.6.0'
 GANV_MAJOR_VERSION = '1'
 
 # Mandatory waf variables
@@ -17,67 +18,70 @@ VERSION = GANV_VERSION  # Package version for waf dist
 top     = '.'           # Source directory
 out     = 'build'       # Build directory
 
-def options(opt):
-    opt.load('compiler_c')
-    opt.load('compiler_cxx')
-    autowaf.set_options(opt)
-    opt.add_option('--test', action='store_true', dest='build_tests',
-                   help='Build unit tests')
-    opt.add_option('--no-graphviz', action='store_true', dest='no_graphviz',
-                   help='Do not compile with graphviz support')
-    opt.add_option('--no-fdgl', action='store_true', dest='no_fdgl',
-                   help='Use experimental force-directed graph layout')
-    opt.add_option('--no-nls', action='store_true', dest='no_nls',
-                   help='Disable i18n (native language support)')
-    opt.add_option('--gir', action='store_true', dest='gir',
-                   help='Build GObject introspection data')
+# Release variables
+uri          = 'http://drobilla.net/sw/ganv'
+dist_pattern = 'http://download.drobilla.net/ganv-%d.%d.%d.tar.bz2'
+post_tags    = ['Hacking', 'LAD', 'Ganv']
+
+
+def options(ctx):
+    ctx.load('compiler_c')
+    ctx.load('compiler_cxx')
+    ctx.add_flags(
+        ctx.configuration_options(),
+        {'no-graphviz': 'do not compile with graphviz support',
+         'light-theme': 'use light coloured theme',
+         'no-fdgl': 'use experimental force-directed graph layout',
+         'no-nls': 'disable i18n (native language support)',
+         'gir': 'build GObject introspection data'})
 
 def configure(conf):
-    conf.load('compiler_c')
-    conf.load('compiler_cxx')
-    autowaf.configure(conf)
-    autowaf.display_header('Ganv Configuration')
-    autowaf.set_c99_mode(conf)
+    conf.load('compiler_c', cache=True)
+    conf.load('compiler_cxx', cache=True)
+    conf.load('autowaf', cache=True)
+    autowaf.set_c_lang(conf, 'c99')
 
-    conf.env.BUILD_TESTS = Options.options.build_tests
-
-    autowaf.check_pkg(conf, 'gtk+-2.0', uselib_store='GTK',
-                      atleast_version='2.0.0', mandatory=True)
-    autowaf.check_pkg(conf, 'gtkmm-2.4', uselib_store='GTKMM',
-                      atleast_version='2.10.0', mandatory=True)
+    conf.check_pkg('gtk+-2.0', uselib_store='GTK', system=True)
+    conf.check_pkg('gtkmm-2.4 >= 2.10.0', uselib_store='GTKMM', system=True)
 
     if Options.options.gir:
-        autowaf.check_pkg(conf, 'gobject-introspection-1.0',
-                          uselib_store='GIR', mandatory=False)
+        conf.check_pkg('gobject-introspection-1.0',
+                       uselib_store='GIR',
+                       mandatory=False)
         conf.find_program('g-ir-doc-tool', var='G_IR_DOC_TOOL', mandatory=False)
         conf.find_program('yelp-build', var='YELP_BUILD', mandatory=False)
 
     if not Options.options.no_graphviz:
-        autowaf.check_pkg(conf, 'libgvc', uselib_store='AGRAPH_2_30',
-                          atleast_version='2.30', mandatory=False)
-        if not conf.is_defined('HAVE_AGRAPH_2_30'):
-            autowaf.check_pkg(conf, 'libgvc', uselib_store='AGRAPH_2_20',
-                              atleast_version='2.20', mandatory=False)
+        conf.check_pkg('libgvc',
+                       uselib_store='AGRAPH',
+                       system=True,
+                       mandatory=False)
+        if conf.env.HAVE_AGRAPH:
+            conf.define('HAVE_AGRAPH', 1)
 
     if not Options.options.no_fdgl:
-        autowaf.define(conf, 'GANV_FDGL', 1)
+        conf.define('GANV_FDGL', 1)
+
+    if Options.options.light_theme:
+        conf.define('GANV_USE_LIGHT_THEME', 1)
 
     if not Options.options.no_nls:
-        autowaf.check_header(conf, 'c', 'libintl.h', 'ENABLE_NLS', mandatory=False)
+        conf.check_function('cxx',  'dgettext',
+                            header_name = 'libintl.h',
+                            lib         = 'intl',
+                            define_name = 'ENABLE_NLS',
+                            mandatory   = False)
 
-    conf.env.LIB_GANV = ['ganv-%s' % GANV_MAJOR_VERSION]
-
+    autowaf.set_lib_env(conf, 'ganv', GANV_VERSION)
     conf.write_config_header('ganv_config.h', remove=False)
 
-    autowaf.display_msg(conf, "Static (Graphviz) arrange",
-                        conf.is_defined('HAVE_AGRAPH_2_20') or
-                        conf.is_defined('HAVE_AGRAPH_2_30'))
-    autowaf.display_msg(conf, "Interactive force-directed arrange",
-                        conf.is_defined('GANV_FDGL'))
-    autowaf.display_msg(conf, "Native language support", conf.is_defined('ENABLE_NLS'))
-    autowaf.display_msg(conf, "GObject introspection", conf.is_defined('HAVE_GIR'))
-    autowaf.display_msg(conf, "Unit tests", str(conf.env.BUILD_TESTS))
-    print('')
+    autowaf.display_summary(
+        conf,
+        {'Static (Graphviz) arrange': bool(conf.env.HAVE_AGRAPH),
+         'Interactive force-directed arrange': conf.is_defined('GANV_FDGL'),
+         'Native language support': bool(conf.env.ENABLE_NLS),
+         'GObject introspection': bool(conf.env.HAVE_GIR),
+         'Unit tests': bool(conf.env.BUILD_TESTS)})
 
 ganv_source = [
     'src/Canvas.cpp',
@@ -108,7 +112,7 @@ def build(bld):
 
     # Pkgconfig file
     autowaf.build_pc(bld, 'GANV', GANV_VERSION, GANV_MAJOR_VERSION,
-                     'GTKMM AGRAPH_2_20 AGRAPH_2_30',
+                     'GTKMM AGRAPH',
                      {'GANV_MAJOR_VERSION' : GANV_MAJOR_VERSION})
 
     bld(rule = 'glib-genmarshal --prefix=ganv_marshal --header ${SRC} > ${TGT}',
@@ -124,48 +128,60 @@ def build(bld):
         target = 'src/ganv-marshal.c')
 
     # Library
-    bld(features        = 'c cshlib cxx cxxshlib',
-        export_includes = ['.'],
-        source          = ganv_source,
-        includes        = ['.', './src'],
-        name            = 'libganv',
-        target          = 'ganv-%s' % GANV_MAJOR_VERSION,
-        uselib          = 'GTKMM AGRAPH_2_20 AGRAPH_2_30',
-        vnum            = GANV_VERSION,
-        install_path    = '${LIBDIR}')
+    lib = bld(features        = 'c cshlib cxx cxxshlib',
+              export_includes = ['.'],
+              source          = ganv_source,
+              includes        = ['.', './src'],
+              name            = 'libganv',
+              target          = 'ganv-%s' % GANV_MAJOR_VERSION,
+              uselib          = 'GTKMM AGRAPH',
+              vnum            = GANV_VERSION,
+              install_path    = '${LIBDIR}')
+    if bld.is_defined('ENABLE_NLS'):
+        lib.lib = ['intl']
 
     # Benchmark program (C++)
     bld(features     = 'cxx cxxprogram',
         source       = 'src/ganv_bench.cpp',
         includes     = ['.', './src'],
         use          = 'libganv',
-        uselib       = 'GTKMM AGRAPH_2_20 AGRAPH_2_30',
+        uselib       = 'GTKMM AGRAPH',
         target       = 'src/ganv_bench')
 
     if bld.env.BUILD_TESTS:
+        test_libs   = []
+        test_cflags = ['']
+        test_linkflags  = ['']
+        if not bld.env.NO_COVERAGE:
+            test_cflags    += ['--coverage']
+            test_linkflags += ['--coverage']
+
         # Static library for test program
         bld(features     = 'c cstlib cxx cxxshlib',
             source       = ganv_source,
             includes     = ['.', './src'],
             name         = 'libganv_profiled',
             target       = 'ganv_profiled',
-            uselib       = 'GTKMM AGRAPH_2_20 AGRAPH_2_30',
+            uselib       = 'GTKMM AGRAPH',
             install_path = '',
-            cflags       = [ '-fprofile-arcs', '-ftest-coverage' ])
+            cflags       = test_cflags,
+            linkflags    = test_linkflags)
 
         # Test program (C)
         bld(features     = 'cxx cxxprogram',
             source       = 'src/ganv_test.c',
             includes     = ['.', './src'],
             use          = 'libganv_profiled',
-            lib          = ['gcov'],
-            uselib       = 'GTKMM AGRAPH_2_20 AGRAPH_2_30',
-            target       = 'src/ganv_test')
+            lib          = test_libs,
+            uselib       = 'GTKMM AGRAPH',
+            target       = 'src/ganv_test',
+            cflags       = test_cflags,
+            linkflags    = test_linkflags)
 
     # Documentation
     #autowaf.build_dox(bld, 'GANV', GANV_VERSION, top, out)
 
-    if bld.is_defined('HAVE_GIR'):
+    if bld.env.HAVE_GIR:
         bld.add_group()
 
         bld_dir = os.path.join(out, APPNAME)
@@ -215,11 +231,6 @@ def build(bld):
                 bld.path.get_bld().ant_glob('doc-html/*'))
 
     bld.add_post_fun(autowaf.run_ldconfig)
-
-def test(ctx):
-    autowaf.pre_test(ctx, APPNAME)
-    autowaf.run_tests(ctx, APPNAME, ['src/ganv_test'], dirs=['./src'])
-    autowaf.post_test(ctx, APPNAME)
 
 def i18n(bld):
     autowaf.build_i18n(bld, '..', 'ganv', APPNAME, ganv_source,

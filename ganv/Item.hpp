@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2012 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -40,9 +40,8 @@ public:
 	Item(GanvItem* gobj)
 		: _gobj(gobj)
 	{
-		GQuark wrapper_key = g_quark_from_string("ganvmm");
+		ganv_item_set_wrapper(gobj, this);
 		if (gobj && ganv_item_get_parent(gobj)) {
-			g_object_set_qdata(G_OBJECT(_gobj), wrapper_key, this);
 			g_signal_connect(
 				G_OBJECT(_gobj), "event", G_CALLBACK(on_item_event), this);
 		}

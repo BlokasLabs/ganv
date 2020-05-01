@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -38,13 +38,14 @@ typedef struct {
 	gboolean stacked;
 } GanvBoxCoords;
 
-struct _GanvBoxImpl {
+struct _GanvBoxPrivate {
 	GanvBoxCoords coords;
 	GanvBoxCoords old_coords;
 	double        radius_tl;
 	double        radius_tr;
 	double        radius_br;
 	double        radius_bl;
+	gboolean      beveled;
 };
 
 /* Circle */
@@ -54,7 +55,7 @@ typedef struct {
 	double width;
 } GanvCircleCoords;
 
-struct _GanvCircleImpl {
+struct _GanvCirclePrivate {
 	GanvCircleCoords coords;
 	GanvCircleCoords old_coords;
 	gboolean         fit_label;
@@ -67,11 +68,12 @@ typedef struct {
 	double   cx1, cy1, cx2, cy2;
 	double   handle_x, handle_y, handle_radius;
 	double   width;
+	gboolean constraining;
 	gboolean curved;
 	gboolean arrowhead;
 } GanvEdgeCoords;
 
-struct _GanvEdgeImpl
+struct _GanvEdgePrivate
 {
 	GanvNode*       tail;
 	GanvNode*       head;
@@ -87,7 +89,7 @@ struct _GanvEdgeImpl
 
 /* Module */
 
-struct _GanvModuleImpl
+struct _GanvModulePrivate
 {
 	GPtrArray* ports;
 	GanvItem*  embed_item;
@@ -95,7 +97,7 @@ struct _GanvModuleImpl
 	int        embed_height;
 	double     widest_input;
 	double     widest_output;
-	gboolean   must_resize;
+	gboolean   must_reorder;
 };
 
 /* Node */
@@ -107,7 +109,7 @@ typedef struct {
 } Vector;
 #endif
 
-struct _GanvNodeImpl {
+struct _GanvNodePrivate {
 	struct _GanvNode* partner;
 	GanvText*         label;
 	double            dash_length;
@@ -123,6 +125,7 @@ struct _GanvNodeImpl {
 	gboolean          draggable;
 	gboolean          show_label;
 	gboolean          grabbed;
+	gboolean          must_resize;
 #ifdef GANV_FDGL
 	Vector            force;
 	Vector            vel;
@@ -132,7 +135,7 @@ struct _GanvNodeImpl {
 
 /* Widget */
 
-struct _GanvWidgetImpl {
+struct _GanvWidgetPrivate {
 	GtkWidget* widget;          /* The child widget */
 
 	double        x, y;			/* Position at anchor */
@@ -149,18 +152,21 @@ struct _GanvWidgetImpl {
 };
 
 /* Group */
-struct _GanvGroupImpl {
+struct _GanvGroupPrivate {
 	GList* item_list;
 	GList* item_list_end;
 };
 
 /* Item */
-struct _GanvItemImpl {
+struct _GanvItemPrivate {
 	/* Parent canvas for this item */
 	struct _GanvCanvas* canvas;
 
 	/* Parent for this item */
 	GanvItem* parent;
+
+	/* Wrapper object for this item, if any */
+	void* wrapper;
 
 	/* Layer (z order), higher values are on top */
 	guint layer;
@@ -211,7 +217,6 @@ ganv_node_get_draw_properties(const GanvNode* node,
 
 typedef struct {
 	GanvBox*  rect;
-	GanvText* label;
 	float     value;
 	float     min;
 	float     max;
@@ -219,8 +224,9 @@ typedef struct {
 	gboolean  is_integer;
 } GanvPortControl;
 
-struct _GanvPortImpl {
+struct _GanvPortPrivate {
 	GanvPortControl* control;
+	GanvText*        value_label;
 	gboolean         is_input;
 	gboolean         is_controllable;
 };
@@ -235,17 +241,23 @@ typedef struct
 	double height;
 } GanvTextCoords;
 
-struct _GanvTextImpl
+struct _GanvTextPrivate
 {
-	cairo_surface_t* surface;
+	PangoLayout*     layout;
 	char*            text;
 	GanvTextCoords   coords;
 	GanvTextCoords   old_coords;
+	double           font_size;
 	guint            color;
 	gboolean         needs_layout;
 };
 
 /* Canvas */
+
+typedef struct {
+	GanvPortOrderFunc port_cmp;
+	void*             data;
+} PortOrderCtx;
 
 void
 ganv_canvas_move_selected_items(GanvCanvas* canvas,
@@ -341,6 +353,12 @@ void
 ganv_canvas_request_redraw_w(GanvCanvas* canvas,
                              double x1, double y1, double x2, double y2);
 
+PortOrderCtx
+ganv_canvas_get_port_order(GanvCanvas* canvas);
+
+gboolean
+ganv_canvas_exporting(GanvCanvas* canvas);
+
 /* Edge */
 
 void
@@ -357,6 +375,11 @@ void
 ganv_edge_tick(GanvEdge* edge, double seconds);
 
 /* Box */
+
+void
+ganv_box_path(GanvBox* box,
+              cairo_t* cr, double x1, double y1, double x2, double  y2,
+              double dr);
 
 void
 ganv_box_request_redraw(GanvItem*            item,

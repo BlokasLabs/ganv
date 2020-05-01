@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -28,7 +28,8 @@
 #include "./gettext.h"
 #include "./ganv-private.h"
 
-G_DEFINE_TYPE(GanvText, ganv_text, GANV_TYPE_ITEM)
+G_DEFINE_TYPE_WITH_CODE(GanvText, ganv_text, GANV_TYPE_ITEM,
+                        G_ADD_PRIVATE(GanvText))
 
 static GanvItemClass* parent_class;
 
@@ -39,25 +40,26 @@ enum {
 	PROP_Y,
 	PROP_WIDTH,
 	PROP_HEIGHT,
-	PROP_COLOR
+	PROP_COLOR,
+	PROP_FONT_SIZE
 };
 
 static void
 ganv_text_init(GanvText* text)
 {
-	GanvTextImpl* impl = G_TYPE_INSTANCE_GET_PRIVATE(
-		text, GANV_TYPE_TEXT, GanvTextImpl);
+	GanvTextPrivate* impl = ganv_text_get_instance_private(text);
 
 	text->impl = impl;
 
 	memset(&impl->coords, '\0', sizeof(GanvTextCoords));
 	impl->coords.width  = 1.0;
 	impl->coords.height = 1.0;
-	impl->old_coords = impl->coords;
+	impl->old_coords    = impl->coords;
 
-	impl->surface      = NULL;
+	impl->layout       = NULL;
 	impl->text         = NULL;
-	impl->color        = 0xFFFFFFFF;
+	impl->font_size    = 0.0;
+	impl->color        = DEFAULT_TEXT_COLOR;
 	impl->needs_layout = FALSE;
 }
 
@@ -67,17 +69,17 @@ ganv_text_destroy(GtkObject* object)
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_TEXT(object));
 
-	GanvText*     text = GANV_TEXT(object);
-	GanvTextImpl* impl = text->impl;
+	GanvText*        text = GANV_TEXT(object);
+	GanvTextPrivate* impl = text->impl;
 
 	if (impl->text) {
 		g_free(impl->text);
 		impl->text = NULL;
 	}
 
-	if (impl->surface) {
-		cairo_surface_destroy(impl->surface);
-		impl->surface = NULL;
+	if (impl->layout) {
+		g_object_unref(impl->layout);
+		impl->layout = NULL;
 	}
 
 	if (GTK_OBJECT_CLASS(parent_class)->destroy) {
@@ -88,57 +90,40 @@ ganv_text_destroy(GtkObject* object)
 void
 ganv_text_layout(GanvText* text)
 {
-	GanvTextImpl* impl      = text->impl;
-	GanvItem*     item      = GANV_ITEM(text);
-	GanvCanvas*   canvas    = ganv_item_get_canvas(item);
-	GtkWidget*    widget    = GTK_WIDGET(canvas);
-	double        font_size = ganv_canvas_get_font_size(canvas);
-	guint         color     = 0xFFFFFFFF;
+	GanvTextPrivate* impl   = text->impl;
+	GanvItem*        item   = GANV_ITEM(text);
+	GanvCanvas*      canvas = ganv_item_get_canvas(item);
+	GtkWidget*       widget = GTK_WIDGET(canvas);
+	double           points = impl->font_size;
+	GtkStyle*        style  = gtk_rc_get_style(widget);
 
-	GtkStyle*             style   = gtk_rc_get_style(widget);
-	PangoFontDescription* font    = pango_font_description_copy(style->font_desc);
-	PangoLayout*          layout  = gtk_widget_create_pango_layout(widget, impl->text);
-	PangoContext*         context = pango_layout_get_context(layout);
-	cairo_font_options_t* options = cairo_font_options_copy(
-		pango_cairo_context_get_font_options(context));
-
-	pango_font_description_set_size(font, font_size * (double)PANGO_SCALE);
-	pango_layout_set_font_description(layout, font);
-
-	if (cairo_font_options_get_antialias(options) == CAIRO_ANTIALIAS_SUBPIXEL) {
-		cairo_font_options_set_antialias(options, CAIRO_ANTIALIAS_GRAY);
+	if (impl->font_size == 0.0) {
+		points = ganv_canvas_get_font_size(canvas);
 	}
 
-	pango_cairo_context_set_font_options(context, options);
-	cairo_font_options_destroy(options);
-
-	int width, height;
-	pango_layout_get_pixel_size(layout, &width, &height);
-
-	impl->coords.width = width;
-	impl->coords.height = height;
-
-	if (impl->surface) {
-		cairo_surface_destroy(impl->surface);
+	if (impl->layout) {
+		g_object_unref(impl->layout);
 	}
+	impl->layout = gtk_widget_create_pango_layout(widget, impl->text);
 
-	impl->surface = cairo_image_surface_create(
-		CAIRO_FORMAT_ARGB32, width, height);
+	PangoFontDescription* font = pango_font_description_copy(style->font_desc);
+	PangoContext*         ctx  = pango_layout_get_context(impl->layout);
+	cairo_font_options_t* opt  = cairo_font_options_copy(
+		pango_cairo_context_get_font_options(ctx));
 
-	cairo_t* cr = cairo_create(impl->surface);
-
-	double r, g, b, a;
-	color_to_rgba(color, &r, &g, &b, &a);
-
-	cairo_set_source_rgba(cr, r, g, b, a);
-	cairo_move_to(cr, 0, 0);
-	pango_cairo_show_layout(cr, layout);
-
-	cairo_destroy(cr);
-	g_object_unref(layout);
+	pango_font_description_set_size(font, points * (double)PANGO_SCALE);
+	pango_layout_set_font_description(impl->layout, font);
+	pango_cairo_context_set_font_options(ctx, opt);
+	cairo_font_options_destroy(opt);
 	pango_font_description_free(font);
 
-	impl->needs_layout = FALSE;
+	int width, height;
+	pango_layout_get_pixel_size(impl->layout, &width, &height);
+
+	impl->coords.width  = width;
+	impl->coords.height = height;
+	impl->needs_layout  = FALSE;
+
 	ganv_item_request_update(GANV_ITEM(text));
 }
 
@@ -151,27 +136,38 @@ ganv_text_set_property(GObject*      object,
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_TEXT(object));
 
-	GanvText*     text = GANV_TEXT(object);
-	GanvTextImpl* impl = text->impl;
+	GanvText*        text = GANV_TEXT(object);
+	GanvTextPrivate* impl = text->impl;
 
 	switch (prop_id) {
-		SET_CASE(X, double, impl->coords.x);
-		SET_CASE(Y, double, impl->coords.y);
-		SET_CASE(WIDTH, double, impl->coords.width);
-		SET_CASE(HEIGHT, double, impl->coords.height);
-		SET_CASE(COLOR, uint, impl->color)
+	case PROP_X:
+		impl->coords.x = g_value_get_double(value);
+		break;
+	case PROP_Y:
+		impl->coords.y = g_value_get_double(value);
+		break;
+	case PROP_COLOR:
+		impl->color = g_value_get_uint(value);
+		break;
+	case PROP_FONT_SIZE:
+		impl->font_size    = g_value_get_double(value);
+		impl->needs_layout = TRUE;
+		break;
 	case PROP_TEXT:
 		free(impl->text);
-		impl->text = g_value_dup_string(value);
+		impl->text         = g_value_dup_string(value);
 		impl->needs_layout = TRUE;
-		if (GANV_IS_NODE(GANV_ITEM(text)->impl->parent)) {
-			ganv_node_resize(GANV_NODE(GANV_ITEM(text)->impl->parent));
-		}
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
-		break;
+		return;
 	}
+	if (impl->needs_layout) {
+		if (GANV_IS_NODE(GANV_ITEM(text)->impl->parent)) {
+			GANV_NODE(GANV_ITEM(text)->impl->parent)->impl->must_resize = TRUE;
+		}
+	}
+	ganv_item_request_update(GANV_ITEM(text));
 }
 
 static void
@@ -183,8 +179,8 @@ ganv_text_get_property(GObject*    object,
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_TEXT(object));
 
-	GanvText*     text = GANV_TEXT(object);
-	GanvTextImpl* impl = text->impl;
+	GanvText*        text = GANV_TEXT(object);
+	GanvTextPrivate* impl = text->impl;
 
 	if (impl->needs_layout && (prop_id == PROP_WIDTH
 	                           || prop_id == PROP_HEIGHT)) {
@@ -209,8 +205,8 @@ ganv_text_bounds_item(GanvItem* item,
                       double* x1, double* y1,
                       double* x2, double* y2)
 {
-	GanvText*     text = GANV_TEXT(item);
-	GanvTextImpl* impl = text->impl;
+	GanvText*        text = GANV_TEXT(item);
+	GanvTextPrivate* impl = text->impl;
 
 	if (impl->needs_layout) {
 		ganv_text_layout(text);
@@ -233,14 +229,14 @@ ganv_text_bounds(GanvItem* item,
 static void
 ganv_text_update(GanvItem* item, int flags)
 {
-	parent_class->update(item, flags);
-
 	// Update world-relative bounding box
 	ganv_text_bounds(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
 	ganv_item_i2w_pair(item, &item->impl->x1, &item->impl->y1, &item->impl->x2, &item->impl->y2);
 
 	ganv_canvas_request_redraw_w(
 		item->impl->canvas, item->impl->x1, item->impl->y1, item->impl->x2, item->impl->y2);
+
+	parent_class->update(item, flags);
 }
 
 static double
@@ -282,8 +278,8 @@ static void
 ganv_text_draw(GanvItem* item,
                cairo_t* cr, double cx, double cy, double cw, double ch)
 {
-	GanvText*     text = GANV_TEXT(item);
-	GanvTextImpl* impl = text->impl;
+	GanvText*        text = GANV_TEXT(item);
+	GanvTextPrivate* impl = text->impl;
 
 	double wx = impl->coords.x;
 	double wy = impl->coords.y;
@@ -293,12 +289,12 @@ ganv_text_draw(GanvItem* item,
 		ganv_text_layout(text);
 	}
 
-	// Round to the nearest pixel so text isn't blurry
-	wx = lrint(wx);
-	wy = lrint(wy);
+	double r, g, b, a;
+	color_to_rgba(impl->color, &r, &g, &b, &a);
 
-	cairo_set_source_surface(cr, impl->surface, wx, wy);
-	cairo_paint(cr);
+	cairo_set_source_rgba(cr, r, g, b, a);
+	cairo_move_to(cr, wx, wy);
+	pango_cairo_show_layout(cr, impl->layout);
 }
 
 static void
@@ -309,8 +305,6 @@ ganv_text_class_init(GanvTextClass* klass)
 	GanvItemClass*  item_class    = (GanvItemClass*)klass;
 
 	parent_class = GANV_ITEM_CLASS(g_type_class_peek_parent(klass));
-
-	g_type_class_add_private(klass, sizeof(GanvTextImpl));
 
 	gobject_class->set_property = ganv_text_set_property;
 	gobject_class->get_property = ganv_text_get_property;
@@ -348,7 +342,7 @@ ganv_text_class_init(GanvTextClass* klass)
 			_("The current width of the text."),
 			-G_MAXDOUBLE, G_MAXDOUBLE,
 			1.0,
-			G_PARAM_READWRITE));
+			G_PARAM_READABLE));
 
 	g_object_class_install_property(
 		gobject_class, PROP_HEIGHT, g_param_spec_double(
@@ -357,7 +351,7 @@ ganv_text_class_init(GanvTextClass* klass)
 			_("The current height of the text."),
 			-G_MAXDOUBLE, G_MAXDOUBLE,
 			1.0,
-			G_PARAM_READWRITE));
+			G_PARAM_READABLE));
 
 	g_object_class_install_property(
 		gobject_class, PROP_COLOR, g_param_spec_uint(
@@ -367,6 +361,16 @@ ganv_text_class_init(GanvTextClass* klass)
 			0, G_MAXUINT,
 			DEFAULT_TEXT_COLOR,
 			G_PARAM_READWRITE));
+
+	g_object_class_install_property(
+		gobject_class, PROP_FONT_SIZE, g_param_spec_double(
+			"font-size",
+			_("Font size"),
+			_("The font size in points."),
+			-G_MAXDOUBLE, G_MAXDOUBLE,
+			0.0,
+			G_PARAM_READWRITE));
+
 
 	object_class->destroy = ganv_text_destroy;
 

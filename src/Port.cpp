@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -37,12 +37,12 @@ Port::Port(Module&            module,
            bool               is_input,
            uint32_t           color)
 	: Box(module.canvas(),
-	      GANV_BOX(
-		      ganv_port_new(module.gobj(), is_input,
-		                           "fill-color", color,
-		                           "border-color", highlight_color(color, 0x20),
-		                           "label", name.c_str(),
-		                           NULL)))
+	      GANV_BOX(ganv_port_new(module.gobj(), is_input,
+	                             "fill-color", color,
+	                             "border-color", PORT_BORDER_COLOR(color),
+	                             "border-width", 2.0,
+	                             "label", name.c_str(),
+	                             NULL)))
 {
 	g_signal_connect(gobj(), "value-changed",
 	                 G_CALLBACK(on_value_changed), this);
