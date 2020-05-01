@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2012 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -41,20 +41,17 @@ public:
 	Edge(Canvas&  canvas,
 	     Node*    tail,
 	     Node*    head,
-	     uint32_t color,
+	     uint32_t color = 0,
 	     bool     show_arrowhead = false,
 	     bool     curved = true)
-		: Item(GANV_ITEM(
-				       ganv_edge_new(
-					       canvas.gobj(),
-					       tail->gobj(),
-					       head->gobj(),
-					       "color", color,
-					       "curved", (gboolean)curved,
-					       "arrowhead", (gboolean)show_arrowhead,
-					       NULL)))
-	{
-	}
+		: Item(GANV_ITEM(ganv_edge_new(canvas.gobj(),
+		                               tail->gobj(),
+		                               head->gobj(),
+		                               "color", color,
+		                               "curved", (gboolean)curved,
+		                               "arrowhead", (gboolean)show_arrowhead,
+		                               NULL)))
+	{}
 
 	Edge(GanvEdge* gobj)
 		: Item(GANV_ITEM(gobj))
@@ -70,6 +67,7 @@ public:
 		return ganv_edge_is_within(gobj(), x1, y1, x2, y2);
 	}
 
+	RW_PROPERTY(gboolean, constraining)
 	RW_PROPERTY(gboolean, curved)
 	RW_PROPERTY(gboolean, selected)
 	RW_PROPERTY(gboolean, highlighted)

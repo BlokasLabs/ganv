@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2012 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -76,6 +76,11 @@ private: \
 		return prefix##_##name(gobj(), a1); \
 	}
 
+#define METHODRET2(prefix, ret, name, t1, a1, t2, a2) \
+	virtual ret name(t1 a1, t2 a2) { \
+		return prefix##_##name(gobj(), a1, a2); \
+	}
+
 #define METHODRETWRAP0(prefix, ret, name) \
 	virtual ret name() const { \
 		if (gobj()) { \
@@ -110,8 +115,17 @@ private: \
 	wrap(Ganv##Name* gobj) \
 	{ \
 		if (gobj) { \
-			GQuark key = g_quark_from_string("ganvmm"); \
-			return (Ganv::Name*)g_object_get_qdata(G_OBJECT(gobj), key); \
+			return (Ganv::Name*)ganv_item_get_wrapper(GANV_ITEM(gobj)); \
+		} else { \
+			return NULL; \
+		} \
+	} \
+	/** Return a Ganv::CPPType wrapper for a CType. */ \
+	static inline const Ganv::Name* \
+	wrap(const Ganv##Name* gobj) \
+	{ \
+		if (gobj) { \
+			return (const Ganv::Name*)ganv_item_get_wrapper(GANV_ITEM(gobj)); \
 		} else { \
 			return NULL; \
 		} \

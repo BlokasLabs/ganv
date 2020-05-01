@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2016 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -27,7 +27,8 @@
 #include "./gettext.h"
 #include "./ganv-private.h"
 
-G_DEFINE_TYPE(GanvWidget, ganv_widget, GANV_TYPE_ITEM)
+G_DEFINE_TYPE_WITH_CODE(GanvWidget, ganv_widget, GANV_TYPE_ITEM,
+                        G_ADD_PRIVATE(GanvWidget))
 
 static GanvItemClass* parent_class;
 
@@ -45,8 +46,7 @@ enum {
 static void
 ganv_widget_init(GanvWidget* witem)
 {
-	GanvWidgetImpl* impl = G_TYPE_INSTANCE_GET_PRIVATE(
-		witem, GANV_TYPE_WIDGET, GanvWidgetImpl);
+	GanvWidgetPrivate* impl = ganv_widget_get_instance_private(witem);
 
 	witem->impl              = impl;
 	witem->impl->x           = 0.0;
@@ -218,7 +218,7 @@ ganv_widget_set_property(GObject*      object,
 
 	case PROP_ANCHOR:
 		if (witem->impl->anchor != (GtkAnchorType)g_value_get_enum(value)) {
-			witem->impl->anchor = g_value_get_enum(value);
+			witem->impl->anchor = (GtkAnchorType)g_value_get_enum(value);
 			update        = TRUE;
 		}
 		break;
@@ -436,9 +436,7 @@ ganv_widget_class_init(GanvWidgetClass* klass)
 	GtkObjectClass* object_class  = (GtkObjectClass*)klass;
 	GanvItemClass*  item_class    = (GanvItemClass*)klass;
 
-	parent_class = g_type_class_peek_parent(klass);
-
-	g_type_class_add_private(klass, sizeof(GanvWidgetImpl));
+	parent_class = (GanvItemClass*)g_type_class_peek_parent(klass);
 
 	gobject_class->set_property = ganv_widget_set_property;
 	gobject_class->get_property = ganv_widget_get_property;
@@ -448,7 +446,7 @@ ganv_widget_class_init(GanvWidgetClass* klass)
 			"widget", _("Widget"),
 			_("The widget to embed in this item."),
 			GTK_TYPE_WIDGET,
-			(G_PARAM_READABLE | G_PARAM_WRITABLE)));
+			(GParamFlags)(G_PARAM_READABLE | G_PARAM_WRITABLE)));
 
 	g_object_class_install_property(
 		gobject_class, PROP_X, g_param_spec_double(

@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -27,7 +27,8 @@
 
 static const double STACKED_OFFSET = 4.0;
 
-G_DEFINE_TYPE(GanvBox, ganv_box, GANV_TYPE_NODE)
+G_DEFINE_TYPE_WITH_CODE(GanvBox, ganv_box, GANV_TYPE_NODE,
+                        G_ADD_PRIVATE(GanvBox))
 
 static GanvNodeClass* parent_class;
 
@@ -41,23 +42,24 @@ enum {
 	PROP_RADIUS_TR,
 	PROP_RADIUS_BR,
 	PROP_RADIUS_BL,
-	PROP_STACKED
+	PROP_STACKED,
+	PROP_BEVELED
 };
 
 static void
 ganv_box_init(GanvBox* box)
 {
-	box->impl = G_TYPE_INSTANCE_GET_PRIVATE(
-		box, GANV_TYPE_BOX, GanvBoxImpl);
+	box->impl = ganv_box_get_instance_private(box);
 
 	memset(&box->impl->coords, '\0', sizeof(GanvBoxCoords));
-	box->impl->coords.border_width = 0.0;
 
-	box->impl->old_coords = box->impl->coords;
-	box->impl->radius_tl  = 0.0;
-	box->impl->radius_tr  = 0.0;
-	box->impl->radius_br  = 0.0;
-	box->impl->radius_bl  = 0.0;
+	box->impl->coords.border_width = GANV_NODE(box)->impl->border_width;
+	box->impl->old_coords          = box->impl->coords;
+	box->impl->radius_tl           = 0.0;
+	box->impl->radius_tr           = 0.0;
+	box->impl->radius_br           = 0.0;
+	box->impl->radius_bl           = 0.0;
+	box->impl->beveled             = FALSE;
 }
 
 static void
@@ -80,9 +82,9 @@ ganv_box_set_property(GObject*      object,
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_BOX(object));
 
-	GanvBox*       box    = GANV_BOX(object);
-	GanvBoxImpl*   impl   = box->impl;
-	GanvBoxCoords* coords = &impl->coords;
+	GanvBox*        box    = GANV_BOX(object);
+	GanvBoxPrivate* impl   = box->impl;
+	GanvBoxCoords*  coords = &impl->coords;
 
 	switch (prop_id) {
 		SET_CASE(X1, double, coords->x1);
@@ -94,6 +96,7 @@ ganv_box_set_property(GObject*      object,
 		SET_CASE(RADIUS_BR, double, impl->radius_br);
 		SET_CASE(RADIUS_BL, double, impl->radius_bl);
 		SET_CASE(STACKED, boolean, coords->stacked);
+		SET_CASE(BEVELED, boolean, impl->beveled);
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
 		break;
@@ -109,9 +112,9 @@ ganv_box_get_property(GObject*    object,
 	g_return_if_fail(object != NULL);
 	g_return_if_fail(GANV_IS_BOX(object));
 
-	GanvBox*       box    = GANV_BOX(object);
-	GanvBoxImpl*   impl   = box->impl;
-	GanvBoxCoords* coords = &impl->coords;
+	GanvBox*        box    = GANV_BOX(object);
+	GanvBoxPrivate* impl   = box->impl;
+	GanvBoxCoords*  coords = &impl->coords;
 
 	switch (prop_id) {
 		GET_CASE(X1, double, coords->x1);
@@ -123,6 +126,7 @@ ganv_box_get_property(GObject*    object,
 		GET_CASE(RADIUS_BR, double, impl->radius_br);
 		GET_CASE(RADIUS_BL, double, impl->radius_bl);
 		GET_CASE(STACKED, boolean, impl->coords.stacked);
+		GET_CASE(BEVELED, boolean, impl->beveled);
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID(object, prop_id, pspec);
 		break;
@@ -175,21 +179,20 @@ ganv_box_bounds(GanvItem* item,
 static void
 ganv_box_update(GanvItem* item, int flags)
 {
-	GanvBox*     box  = GANV_BOX(item);
-	GanvBoxImpl* impl = box->impl;
+	GanvBox*        box  = GANV_BOX(item);
+	GanvBoxPrivate* impl = box->impl;
 	impl->coords.border_width = box->node.impl->border_width;
 
 	// Request redraw of old location
 	ganv_box_request_redraw(item, &impl->old_coords, TRUE);
-
-	GanvItemClass* item_class = GANV_ITEM_CLASS(parent_class);
-	item_class->update(item, flags);
 
 	// Store old coordinates in world relative coordinates in case the
 	// group we are in moves between now and the next update
 	impl->old_coords = impl->coords;
 	coords_i2w(item, &impl->old_coords);
 
+	// Call parent class update method, resizing if necessary
+	GANV_ITEM_CLASS(parent_class)->update(item, flags);
 	ganv_box_normalize(box);
 
 	// Update world-relative bounding box
@@ -200,12 +203,58 @@ ganv_box_update(GanvItem* item, int flags)
 	ganv_box_request_redraw(item, &impl->coords, FALSE);
 }
 
+void
+ganv_box_path(GanvBox* box,
+              cairo_t* cr, double x1, double y1, double x2, double y2,
+              double dr)
+{
+	static const double degrees = G_PI / 180.0;
+
+	GanvBoxPrivate* impl = box->impl;
+
+	if (impl->radius_tl == 0.0 && impl->radius_tr == 0.0
+	    && impl->radius_br == 0.0 && impl->radius_bl == 0.0) {
+		// Simple rectangle
+		cairo_rectangle(cr, x1, y1, x2 - x1, y2 - y1);
+	} else if (impl->beveled) {
+		// Beveled rectangle
+		cairo_new_sub_path(cr);
+		cairo_move_to(cr, x1 + impl->radius_tl, y1);
+		cairo_line_to(cr, x2 - impl->radius_tr, y1);
+		cairo_line_to(cr, x2,                   y1 + impl->radius_tr);
+		cairo_line_to(cr, x2,                   y2 - impl->radius_br);
+		cairo_line_to(cr, x2 - impl->radius_br, y2);
+		cairo_line_to(cr, x1 + impl->radius_bl, y2);
+		cairo_line_to(cr, x1,                   y2 - impl->radius_bl);
+		cairo_line_to(cr, x1,                   y2 - impl->radius_bl);
+		cairo_line_to(cr, x1,                   y1 + impl->radius_tl);
+		cairo_close_path(cr);
+	} else {
+		// Rounded rectangle
+		cairo_new_sub_path(cr);
+		cairo_arc(cr,
+		          x2 - impl->radius_tr - dr,
+		          y1 + impl->radius_tr + dr,
+		          impl->radius_tr + dr, -90 * degrees, 0 * degrees);
+		cairo_arc(cr,
+		          x2 - impl->radius_br - dr, y2 - impl->radius_br - dr,
+		          impl->radius_br + dr, 0 * degrees, 90 * degrees);
+		cairo_arc(cr,
+		          x1 + impl->radius_bl + dr, y2 - impl->radius_bl - dr,
+		          impl->radius_bl + dr, 90 * degrees, 180 * degrees);
+		cairo_arc(cr,
+		          x1 + impl->radius_tl + dr, y1 + impl->radius_tl + dr,
+		          impl->radius_tl + dr, 180 * degrees, 270 * degrees);
+		cairo_close_path(cr);
+	}
+}
+
 static void
 ganv_box_draw(GanvItem* item,
               cairo_t* cr, double cx, double cy, double cw, double ch)
 {
-	GanvBox*     box  = GANV_BOX(item);
-	GanvBoxImpl* impl = box->impl;
+	GanvBox*        box  = GANV_BOX(item);
+	GanvBoxPrivate* impl = box->impl;
 
 	double x1 = impl->coords.x1;
 	double y1 = impl->coords.y1;
@@ -219,42 +268,20 @@ ganv_box_draw(GanvItem* item,
 
 	double r, g, b, a;
 
-	static const double degrees = G_PI / 180.0;
-
 	for (int i = (impl->coords.stacked ? 1 : 0); i >= 0; --i) {
 		const double x = 0.0 - (STACKED_OFFSET * i);
 		const double y = 0.0 - (STACKED_OFFSET * i);
 
-		if (impl->radius_tl == 0.0 && impl->radius_tr == 0.0
-		    && impl->radius_br == 0.0 && impl->radius_bl == 0.0) {
-			// Simple rectangle
-			cairo_rectangle(cr, x1 - x, y1 - y, x2 - x1, y2 - y1);
-		} else {
-			// Rounded rectangle
-			cairo_new_sub_path(cr);
-			cairo_arc(cr,
-			          x2 - x - impl->radius_tr,
-			          y1 - y + impl->radius_tr,
-			          impl->radius_tr, -90 * degrees, 0 * degrees);
-			cairo_arc(cr,
-			          x2 - x - impl->radius_br, y2 - y - impl->radius_br,
-			          impl->radius_br, 0 * degrees, 90 * degrees);
-			cairo_arc(cr,
-			          x1 - x + impl->radius_bl, y2 - y - impl->radius_bl,
-			          impl->radius_bl, 90 * degrees, 180 * degrees);
-			cairo_arc(cr,
-			          x1 - x + impl->radius_tl, y1 - y + impl->radius_tl,
-			          impl->radius_tl, 180 * degrees, 270 * degrees);
-			cairo_close_path(cr);
-		}
+		// Trace basic box path
+		ganv_box_path(box, cr, x1 - x, y1 - y, x2 - x, y2 - y, 0.0);
 
 		// Fill
 		color_to_rgba(fill_color, &r, &g, &b, &a);
 		cairo_set_source_rgba(cr, r, g, b, a);
-		cairo_fill_preserve(cr);
 
 		// Border
 		if (impl->coords.border_width > 0.0) {
+			cairo_fill_preserve(cr);
 			color_to_rgba(border_color, &r, &g, &b, &a);
 			cairo_set_source_rgba(cr, r, g, b, a);
 			cairo_set_line_width(cr, impl->coords.border_width);
@@ -263,8 +290,10 @@ ganv_box_draw(GanvItem* item,
 			} else {
 				cairo_set_dash(cr, &dash_length, 0, 0);
 			}
+			cairo_stroke(cr);
+		} else {
+			cairo_fill(cr);
 		}
-		cairo_stroke(cr);
 	}
 
 	GanvItemClass* item_class = GANV_ITEM_CLASS(parent_class);
@@ -274,8 +303,8 @@ ganv_box_draw(GanvItem* item,
 static double
 ganv_box_point(GanvItem* item, double x, double y, GanvItem** actual_item)
 {
-	GanvBox*     box  = GANV_BOX(item);
-	GanvBoxImpl* impl = box->impl;
+	GanvBox*        box  = GANV_BOX(item);
+	GanvBoxPrivate* impl = box->impl;
 
 	*actual_item = NULL;
 
@@ -333,21 +362,17 @@ ganv_box_is_within(const GanvNode* self,
 }
 
 static void
-ganv_box_default_set_width(GanvBox* box,
-                           double   width)
+ganv_box_default_set_width(GanvBox* box, double width)
 {
-	ganv_item_set(GANV_ITEM(box),
-	              "x2", ganv_box_get_x1(box) + width,
-	              NULL);
+	box->impl->coords.x2 = ganv_box_get_x1(box) + width;
+	ganv_item_request_update(GANV_ITEM(box));
 }
 
 static void
-ganv_box_default_set_height(GanvBox* box,
-                            double   height)
+ganv_box_default_set_height(GanvBox* box, double height)
 {
-	ganv_item_set(GANV_ITEM(box),
-	              "y2", ganv_box_get_y1(box) + height,
-	              NULL);
+	box->impl->coords.y2 = ganv_box_get_y1(box) + height;
+	ganv_item_request_update(GANV_ITEM(box));
 }
 
 static void
@@ -359,8 +384,6 @@ ganv_box_class_init(GanvBoxClass* klass)
 	GanvNodeClass*  node_class    = (GanvNodeClass*)klass;
 
 	parent_class = GANV_NODE_CLASS(g_type_class_peek_parent(klass));
-
-	g_type_class_add_private(klass, sizeof(GanvBoxImpl));
 
 	gobject_class->set_property = ganv_box_set_property;
 	gobject_class->get_property = ganv_box_get_property;
@@ -441,7 +464,15 @@ ganv_box_class_init(GanvBoxClass* klass)
 		gobject_class, PROP_STACKED, g_param_spec_boolean(
 			"stacked",
 			_("Stacked"),
-			_("Whether to show the box with a stacked appearance."),
+			_("Show box with a stacked appearance."),
+			FALSE,
+			G_PARAM_READWRITE));
+
+	g_object_class_install_property(
+		gobject_class, PROP_BEVELED, g_param_spec_boolean(
+			"beveled",
+			_("Beveled"),
+			_("Show radiused corners with a sharp bevel."),
 			FALSE,
 			G_PARAM_READWRITE));
 

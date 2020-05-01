@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2014 David Robillard <http://drobilla.net>
+ * Copyright 2007-2016 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -30,9 +30,9 @@ G_BEGIN_DECLS
 
 struct _GanvCanvas;
 
-typedef struct _GanvItem      GanvItem;
-typedef struct _GanvItemImpl  GanvItemImpl;
-typedef struct _GanvItemClass GanvItemClass;
+typedef struct _GanvItem        GanvItem;
+typedef struct _GanvItemPrivate GanvItemPrivate;
+typedef struct _GanvItemClass   GanvItemClass;
 
 /* Object flags for items */
 enum {
@@ -41,7 +41,7 @@ enum {
 	GANV_ITEM_ALWAYS_REDRAW = 1 << 3,
 	GANV_ITEM_VISIBLE       = 1 << 4,
 	GANV_ITEM_NEED_UPDATE   = 1 << 5,
-	GANV_ITEM_NEED_VIS      = 1 << 6,
+	GANV_ITEM_NEED_VIS      = 1 << 6
 };
 
 #define GANV_TYPE_ITEM            (ganv_item_get_type())
@@ -52,8 +52,8 @@ enum {
 #define GANV_ITEM_GET_CLASS(obj)  (G_TYPE_INSTANCE_GET_CLASS((obj), GANV_TYPE_ITEM, GanvItemClass))
 
 struct _GanvItem {
-	GtkObject     object;
-	GanvItemImpl* impl;
+	GtkObject        object;
+	GanvItemPrivate* impl;
 };
 
 struct _GanvItemClass {
@@ -174,6 +174,10 @@ void ganv_item_get_bounds(GanvItem* item,
                           double* x1, double* y1, double* x2, double* y2);
 
 void ganv_item_request_update(GanvItem* item);
+
+void ganv_item_set_wrapper(GanvItem* item, void* wrapper);
+
+void* ganv_item_get_wrapper(GanvItem* item);
 
 G_END_DECLS
 

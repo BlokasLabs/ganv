@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2012 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -24,8 +24,6 @@
 
 #include "ganv/canvas.h"
 #include "ganv/wrap.hpp"
-
-GANV_GLIB_WRAP(Canvas)
 
 /** Ganv namespace, everything is defined under this.
  *
@@ -82,8 +80,9 @@ public:
 	Edge* get_edge(Node* tail, Node* head) const;
 	void  remove_edge_between(Node* tail, Node* head);
 	void  remove_edge(Edge* edge);
-	
+
 	METHOD0(ganv_canvas, arrange);
+	METHODRET2(ganv_canvas, int, export_image, const char*, filename, bool, draw_background);
 	METHOD1(ganv_canvas, export_dot, const char*, filename);
 	METHODRET0(ganv_canvas, gboolean, supports_sprung_layout);
 	METHODRET1(ganv_canvas, gboolean, set_sprung_layout, gboolean, sprung_layout);
@@ -115,10 +114,14 @@ public:
 	METHOD0(ganv_canvas, get_move_cursor);
 	METHOD2(ganv_canvas, move_contents_to, double, x, double, y);
 
-	RW_PROPERTY(gboolean, locked);
+	RW_PROPERTY(gboolean, locked)
 	RW_PROPERTY(double, width)
 	RW_PROPERTY(double, height)
-	RW_PROPERTY(GanvDirection, direction);
+	RW_PROPERTY(GanvDirection, direction)
+
+	void set_port_order(GanvPortOrderFunc port_cmp, void* data) {
+		ganv_canvas_set_port_order(gobj(), port_cmp, data);
+	}
 
 	Gtk::Layout& widget() {
 		return *Glib::wrap(&_gobj->layout);
@@ -141,5 +144,15 @@ private:
 };
 
 } // namespace Ganv
+
+namespace Glib {
+
+static inline Ganv::Canvas*
+wrap(GanvCanvas* canvas)
+{
+	return (Ganv::Canvas*)ganv_canvas_get_wrapper(canvas);
+}
+
+} // namespace Glib
 
 #endif // GANV_CANVAS_HPP

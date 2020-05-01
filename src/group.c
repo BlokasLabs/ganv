@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -30,15 +30,15 @@ enum {
 	GROUP_PROP_0
 };
 
-G_DEFINE_TYPE(GanvGroup, ganv_group, GANV_TYPE_ITEM)
+G_DEFINE_TYPE_WITH_CODE(GanvGroup, ganv_group, GANV_TYPE_ITEM,
+                        G_ADD_PRIVATE(GanvGroup))
 
 static GanvItemClass* group_parent_class;
 
 static void
 ganv_group_init(GanvGroup* group)
 {
-	GanvGroupImpl* impl = G_TYPE_INSTANCE_GET_PRIVATE(
-		group, GANV_TYPE_GROUP, GanvGroupImpl);
+	GanvGroupPrivate* impl = ganv_group_get_instance_private(group);
 
 	group->impl                = impl;
 	group->impl->item_list     = NULL;
@@ -94,8 +94,6 @@ ganv_group_update(GanvItem* item, int flags)
 {
 	GanvGroup* group = GANV_GROUP(item);
 
-	(*group_parent_class->update)(item, flags);
-
 	double min_x = 0.0;
 	double min_y = 0.0;
 	double max_x = 0.0;
@@ -115,6 +113,8 @@ ganv_group_update(GanvItem* item, int flags)
 	item->impl->y1 = min_y;
 	item->impl->x2 = max_x;
 	item->impl->y2 = max_y;
+
+	(*group_parent_class->update)(item, flags);
 }
 
 static void
@@ -202,11 +202,6 @@ ganv_group_draw(GanvItem* item,
                 cairo_t* cr, double cx, double cy, double cw, double ch)
 {
 	GanvGroup* group = GANV_GROUP(item);
-
-	// Draw background
-	cairo_set_source_rgba(cr, 0, 0, 0, 1.0);
-	cairo_rectangle(cr, cx, cy, cw, ch);
-	cairo_fill(cr);
 
 	// TODO: Layered drawing
 
@@ -432,8 +427,6 @@ ganv_group_class_init(GanvGroupClass* klass)
 	item_class    = (GanvItemClass*)klass;
 
 	group_parent_class = (GanvItemClass*)g_type_class_peek_parent(klass);
-
-	g_type_class_add_private(klass, sizeof(GanvGroupImpl));
 
 	gobject_class->set_property = ganv_group_set_property;
 	gobject_class->get_property = ganv_group_get_property;

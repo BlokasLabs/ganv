@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2012 David Robillard <http://drobilla.net>
+ * Copyright 2007-2013 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -66,9 +66,9 @@ public:
 				       NULL)))
 	{}
 
-	RW_PROPERTY(double, radius);
-	RW_PROPERTY(double, radius_ems);
-	RW_PROPERTY(gboolean, fit_label);
+	RW_PROPERTY(double, radius)
+	RW_PROPERTY(double, radius_ems)
+	RW_PROPERTY(gboolean, fit_label)
 
 	GanvCircle*       gobj()       { return GANV_CIRCLE(_gobj); }
 	const GanvCircle* gobj() const { return GANV_CIRCLE(_gobj); }

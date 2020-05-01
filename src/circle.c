@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2013 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -24,7 +24,8 @@
 #include "./gettext.h"
 #include "./ganv-private.h"
 
-G_DEFINE_TYPE(GanvCircle, ganv_circle, GANV_TYPE_NODE)
+G_DEFINE_TYPE_WITH_CODE(GanvCircle, ganv_circle, GANV_TYPE_NODE,
+                        G_ADD_PRIVATE(GanvCircle))
 
 static GanvNodeClass* parent_class;
 
@@ -38,8 +39,7 @@ enum {
 static void
 ganv_circle_init(GanvCircle* circle)
 {
-	circle->impl = G_TYPE_INSTANCE_GET_PRIVATE(
-		circle, GANV_TYPE_CIRCLE, GanvCircleImpl);
+	circle->impl = ganv_circle_get_instance_private(circle);
 
 	memset(&circle->impl->coords, '\0', sizeof(GanvCircleCoords));
 	circle->impl->coords.radius     = 0.0;
@@ -189,12 +189,13 @@ ganv_circle_vector(const GanvNode* self,
 	const double other_x = GANV_ITEM(other)->impl->x;
 	const double other_y = GANV_ITEM(other)->impl->y;
 
+	const double border  = circle->node.impl->border_width;
 	const double xdist = other_x - cx;
 	const double ydist = other_y - cy;
 	const double h     = sqrt((xdist * xdist) + (ydist * ydist));
 	const double theta = asin(xdist / (h + DBL_EPSILON));
 	const double y_mod = (cy < other_y) ? 1 : -1;
-	const double ret_h = h - circle->impl->coords.radius;
+	const double ret_h = h - circle->impl->coords.radius - border / 2.0;
 	const double ret_x = other_x - sin(theta) * ret_h;
 	const double ret_y = other_y - cos(theta) * ret_h * y_mod;
 
@@ -256,14 +257,9 @@ ganv_circle_bounds(GanvItem* item,
 static void
 ganv_circle_update(GanvItem* item, int flags)
 {
-	GanvCircle*     circle = GANV_CIRCLE(item);
-	GanvCircleImpl* impl   = circle->impl;
+	GanvCircle*        circle = GANV_CIRCLE(item);
+	GanvCirclePrivate* impl   = circle->impl;
 	impl->coords.width = circle->node.impl->border_width;
-
-	GanvItemClass* item_class = GANV_ITEM_CLASS(parent_class);
-	if (item_class->update) {
-		(*item_class->update)(item, flags);
-	}
 
 	// Request redraw of old location
 	request_redraw(item, &impl->old_coords, TRUE);
@@ -279,15 +275,17 @@ ganv_circle_update(GanvItem* item, int flags)
 
 	// Request redraw of new location
 	request_redraw(item, &impl->coords, FALSE);
+
+	GANV_ITEM_CLASS(parent_class)->update(item, flags);
 }
 
 static void
 ganv_circle_draw(GanvItem* item,
                  cairo_t* cr, double cx, double cy, double cw, double ch)
 {
-	GanvNode*       node   = GANV_NODE(item);
-	GanvCircle*     circle = GANV_CIRCLE(item);
-	GanvCircleImpl* impl   = circle->impl;
+	GanvNode*          node   = GANV_NODE(item);
+	GanvCircle*        circle = GANV_CIRCLE(item);
+	GanvCirclePrivate* impl   = circle->impl;
 
 	double r, g, b, a;
 
@@ -299,18 +297,23 @@ ganv_circle_draw(GanvItem* item,
 	ganv_node_get_draw_properties(
 		&circle->node, &dash_length, &border_color, &fill_color);
 
+	// Fill
+	cairo_new_path(cr);
+	cairo_arc(cr,
+	          x,
+	          y,
+	          impl->coords.radius + (impl->coords.width / 2.0),
+	          0, 2 * G_PI);
+	color_to_rgba(fill_color, &r, &g, &b, &a);
+	cairo_set_source_rgba(cr, r, g, b, a);
+	cairo_fill(cr);
+
+	// Border
 	cairo_arc(cr,
 	          x,
 	          y,
 	          impl->coords.radius,
 	          0, 2 * G_PI);
-
-	// Fill
-	color_to_rgba(fill_color, &r, &g, &b, &a);
-	cairo_set_source_rgba(cr, r, g, b, a);
-	cairo_fill_preserve(cr);
-
-	// Border
 	color_to_rgba(border_color, &r, &g, &b, &a);
 	cairo_set_source_rgba(cr, r, g, b, a);
 	cairo_set_line_width(cr, impl->coords.width);
@@ -362,8 +365,6 @@ ganv_circle_class_init(GanvCircleClass* klass)
 	GanvNodeClass*  node_class    = (GanvNodeClass*)klass;
 
 	parent_class = GANV_NODE_CLASS(g_type_class_peek_parent(klass));
-
-	g_type_class_add_private(klass, sizeof(GanvCircleImpl));
 
 	gobject_class->set_property = ganv_circle_set_property;
 	gobject_class->get_property = ganv_circle_get_property;

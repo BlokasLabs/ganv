@@ -1,5 +1,5 @@
 /* This file is part of Ganv.
- * Copyright 2007-2012 David Robillard <http://drobilla.net>
+ * Copyright 2007-2015 David Robillard <http://drobilla.net>
  *
  * Ganv is free software: you can redistribute it and/or modify it under the
  * terms of the GNU General Public License as published by the Free Software
@@ -29,12 +29,12 @@ G_BEGIN_DECLS
 #define GANV_IS_EDGE_CLASS(klass) (GTK_CHECK_CLASS_TYPE((klass), GANV_TYPE_EDGE))
 #define GANV_EDGE_GET_CLASS(obj)  (GTK_CHECK_GET_CLASS((obj), GANV_TYPE_EDGE, GanvEdgeClass))
 
-typedef struct _GanvEdgeClass GanvEdgeClass;
-typedef struct _GanvEdgeImpl  GanvEdgeImpl;
+typedef struct _GanvEdgeClass   GanvEdgeClass;
+typedef struct _GanvEdgePrivate GanvEdgePrivate;
 
 struct _GanvEdge {
-	GanvItem      item;
-	GanvEdgeImpl* impl;
+	GanvItem         item;
+	GanvEdgePrivate* impl;
 };
 
 struct _GanvEdgeClass {
@@ -65,6 +65,12 @@ ganv_edge_get_curved(const GanvEdge* edge);
 void
 ganv_edge_set_curved(GanvEdge* edge, gboolean curved);
 
+gboolean
+ganv_edge_get_constraining(const GanvEdge* edge);
+
+void
+ganv_edge_set_constraining(GanvEdge* edge, gboolean constraining);
+
 void
 ganv_edge_set_selected(GanvEdge* edge, gboolean selected);
 
@@ -76,6 +82,12 @@ ganv_edge_select(GanvEdge* edge);
 
 void
 ganv_edge_unselect(GanvEdge* edge);
+
+void
+ganv_edge_highlight(GanvEdge* edge);
+
+void
+ganv_edge_unhighlight(GanvEdge* edge);
 
 /**
  * ganv_edge_disconnect:
