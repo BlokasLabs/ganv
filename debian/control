@@ -3,7 +3,7 @@ Section: libs
 Priority: optional
 Maintainer: Debian QA Group <packages@qa.debian.org>
 Build-Depends:
- debhelper (>= 9),
+ debhelper-compat (= 13),
  gir1.2-gtk-2.0,
  gobject-introspection,
  libgirepository1.0-dev,
