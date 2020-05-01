@@ -2,8 +2,6 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 import copy,re,os
 from waflib import Logs,Utils
 re_imp=re.compile('^(#)*?([^#=]*?)\ =\ (.*?)$',re.M)
@@ -136,7 +134,7 @@ class ConfigSet(object):
 				f.close()
 	def load(self,filename):
 		tbl=self.table
-		code=Utils.readf(filename)
+		code=Utils.readf(filename,m='rU')
 		for m in re_imp.finditer(code):
 			g=m.group
 			tbl[g(2)]=eval(g(3))

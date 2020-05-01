@@ -48,6 +48,7 @@ class opt_parser(optparse.OptionParser):
 		self.add_option_group(gr)
 		gr.add_option('--destdir',help='installation root [default: %r]'%default_destdir,default=default_destdir,dest='destdir')
 		gr.add_option('-f','--force',dest='force',default=False,action='store_true',help='force file installation')
+		gr.add_option('--distcheck-args',help='arguments to pass to distcheck',default=None,action='store')
 	def get_usage(self):
 		cmds_str={}
 		for cls in Context.classes:
@@ -105,11 +106,11 @@ class OptionsContext(Context.Context):
 			count=1024
 		return count
 	def add_option(self,*k,**kw):
-		self.parser.add_option(*k,**kw)
+		return self.parser.add_option(*k,**kw)
 	def add_option_group(self,*k,**kw):
 		try:
 			gr=self.option_groups[k[0]]
-		except:
+		except KeyError:
 			gr=self.parser.add_option_group(*k,**kw)
 		self.option_groups[k[0]]=gr
 		return gr

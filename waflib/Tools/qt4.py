@@ -2,8 +2,6 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 try:
 	from xml.sax import make_parser
 	from xml.sax.handler import ContentHandler
@@ -130,6 +128,7 @@ class XMLHandler(ContentHandler):
 			self.files.append(str(''.join(self.buf)))
 	def characters(self,cars):
 		self.buf.append(cars)
+@extension(*EXT_RCC)
 def create_rcc_task(self,node):
 	rcnode=node.change_ext('_rc.cpp')
 	rcctask=self.create_task('rcc',node,rcnode)
@@ -139,11 +138,15 @@ def create_rcc_task(self,node):
 	except AttributeError:
 		self.compiled_tasks=[cpptask]
 	return cpptask
+@extension(*EXT_UI)
 def create_uic_task(self,node):
 	uictask=self.create_task('ui4',node)
 	uictask.outputs=[self.path.find_or_declare(self.env['ui_PATTERN']%node.name[:-3])]
+@extension('.ts')
 def add_lang(self,node):
 	self.lang=self.to_list(getattr(self,'lang',[]))+[node]
+@feature('qt4')
+@after_method('apply_link')
 def apply_qt4(self):
 	if getattr(self,'lang',None):
 		qmtasks=[]
@@ -173,6 +176,7 @@ def apply_qt4(self):
 			else:
 				lst.append(flag)
 	self.env['MOC_FLAGS']=lst
+@extension(*EXT_QT4)
 def cxx_hook(self,node):
 	return self.create_compiled_task('qxx',node)
 class rcc(Task.Task):
@@ -187,9 +191,11 @@ class rcc(Task.Task):
 		parser=make_parser()
 		curHandler=XMLHandler()
 		parser.setContentHandler(curHandler)
-		fi=open(self.inputs[0].abspath())
-		parser.parse(fi)
-		fi.close()
+		fi=open(self.inputs[0].abspath(),'r')
+		try:
+			parser.parse(fi)
+		finally:
+			fi.close()
 		nodes=[]
 		names=[]
 		root=self.inputs[0].parent
@@ -221,6 +227,7 @@ def configure(self):
 	self.find_qt4_libraries()
 	self.add_qt4_rpath()
 	self.simplify_qt4_libs()
+@conf
 def find_qt4_binaries(self):
 	env=self.env
 	opt=Options.options
@@ -230,8 +237,8 @@ def find_qt4_binaries(self):
 	if qtdir:
 		qtbin=os.path.join(qtdir,'bin')
 	if not qtdir:
-		qtdir=self.environ.get('QT4_ROOT','')
-		qtbin=os.path.join(qtdir,'bin')
+		qtdir=os.environ.get('QT4_ROOT','')
+		qtbin=os.environ.get('QT4_BIN',None)or os.path.join(qtdir,'bin')
 	if qtbin:
 		paths=[qtbin]
 	if not qtdir:
@@ -258,7 +265,7 @@ def find_qt4_binaries(self):
 		else:
 			try:
 				version=self.cmd_and_log([qmake,'-query','QT_VERSION']).strip()
-			except self.errors.ConfigurationError:
+			except self.errors.WafError:
 				pass
 			else:
 				if version:
@@ -272,6 +279,8 @@ def find_qt4_binaries(self):
 		self.fatal('Could not find qmake for qt4')
 	qtbin=self.cmd_and_log([self.env.QMAKE,'-query','QT_INSTALL_BINS']).strip()+os.sep
 	def find_bin(lst,var):
+		if var in env:
+			return
 		for f in lst:
 			try:
 				ret=self.find_program(f,path_list=paths)
@@ -303,8 +312,9 @@ def find_qt4_binaries(self):
 	env['QT_LRELEASE_FLAGS']=['-silent']
 	env.MOCCPPPATH_ST='-I%s'
 	env.MOCDEFINES_ST='-D%s'
+@conf
 def find_qt4_libraries(self):
-	qtlibs=getattr(Options.options,'qtlibs','')
+	qtlibs=getattr(Options.options,'qtlibs',None)or os.environ.get("QT4_LIBDIR",None)
 	if not qtlibs:
 		try:
 			qtlibs=self.cmd_and_log([self.env.QMAKE,'-query','QT_INSTALL_LIBS']).strip()
@@ -312,11 +322,13 @@ def find_qt4_libraries(self):
 			qtdir=self.cmd_and_log([self.env.QMAKE,'-query','QT_INSTALL_PREFIX']).strip()+os.sep
 			qtlibs=os.path.join(qtdir,'lib')
 	self.msg('Found the Qt4 libraries in',qtlibs)
-	qtincludes=self.cmd_and_log([self.env.QMAKE,'-query','QT_INSTALL_HEADERS']).strip()
+	qtincludes=os.environ.get("QT4_INCLUDES",None)or self.cmd_and_log([self.env.QMAKE,'-query','QT_INSTALL_HEADERS']).strip()
 	env=self.env
 	if not'PKG_CONFIG_PATH'in os.environ:
 		os.environ['PKG_CONFIG_PATH']='%s:%s/pkgconfig:/usr/lib/qt4/lib/pkgconfig:/opt/qt4/lib/pkgconfig:/usr/lib/qt4/lib:/opt/qt4/lib'%(qtlibs,qtlibs)
 	try:
+		if os.environ.get("QT4_XCOMPILE",None):
+			raise self.errors.ConfigurationError()
 		self.check_cfg(atleast_pkgconfig_version='0.1')
 	except self.errors.ConfigurationError:
 		for i in self.qt4_vars:
@@ -330,7 +342,7 @@ def find_qt4_libraries(self):
 				else:
 					self.msg('Checking for %s'%i,False,'YELLOW')
 				env.append_unique('INCLUDES_'+uselib,os.path.join(qtlibs,frameworkName,'Headers'))
-			elif sys.platform!="win32":
+			elif env.DEST_OS!="win32":
 				qtDynamicLib=os.path.join(qtlibs,"lib"+i+".so")
 				qtStaticLib=os.path.join(qtlibs,"lib"+i+".a")
 				if os.path.exists(qtDynamicLib):
@@ -371,6 +383,7 @@ def find_qt4_libraries(self):
 	else:
 		for i in self.qt4_vars_debug+self.qt4_vars:
 			self.check_cfg(package=i,args='--cflags --libs',mandatory=False)
+@conf
 def simplify_qt4_libs(self):
 	env=self.env
 	def process_lib(vars_,coreval):
@@ -389,6 +402,7 @@ def simplify_qt4_libs(self):
 				env['LIBPATH_'+var]=accu
 	process_lib(self.qt4_vars,'LIBPATH_QTCORE')
 	process_lib(self.qt4_vars_debug,'LIBPATH_QTCORE_DEBUG')
+@conf
 def add_qt4_rpath(self):
 	env=self.env
 	if Options.options.want_rpath:
@@ -407,6 +421,7 @@ def add_qt4_rpath(self):
 					env['RPATH_'+var]=accu
 		process_rpath(self.qt4_vars,'LIBPATH_QTCORE')
 		process_rpath(self.qt4_vars_debug,'LIBPATH_QTCORE_DEBUG')
+@conf
 def set_qt4_libs_to_check(self):
 	if not hasattr(self,'qt4_vars'):
 		self.qt4_vars=QT4_LIBS
@@ -420,15 +435,3 @@ def options(opt):
 	for i in'qtdir qtbin qtlibs'.split():
 		opt.add_option('--'+i,type='string',default='',dest=i)
 	opt.add_option('--translate',action="store_true",help="collect translation strings",dest="trans_qt4",default=False)
-
-extension(*EXT_RCC)(create_rcc_task)
-extension(*EXT_UI)(create_uic_task)
-extension('.ts')(add_lang)
-feature('qt4')(apply_qt4)
-after_method('apply_link')(apply_qt4)
-extension(*EXT_QT4)(cxx_hook)
-conf(find_qt4_binaries)
-conf(find_qt4_libraries)
-conf(simplify_qt4_libs)
-conf(add_qt4_rpath)
-conf(set_qt4_libs_to_check)

@@ -2,10 +2,8 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
-import re,sys,os,string,traceback
-from waflib import Logs,Build,Utils,Errors
+import re,string,traceback
+from waflib import Logs,Utils,Errors
 from waflib.Logs import debug,error
 class PreprocError(Errors.WafError):
 	pass
@@ -118,6 +116,7 @@ def get_num(lst):
 			num,lst=get_num(lst[1:])
 			return(int(not int(num)),lst)
 		elif v=='~':
+			num,lst=get_num(lst[1:])
 			return(~int(num),lst)
 		else:
 			raise PreprocError("Invalid op token %r for get_num"%lst)
@@ -134,11 +133,7 @@ def get_term(lst):
 		return(num,[])
 	(p,v)=lst[0]
 	if p==OP:
-		if v=='&&'and not num:
-			return(num,[])
-		elif v=='||'and num:
-			return(num,[])
-		elif v==',':
+		if v==',':
 			return get_term(lst[1:])
 		elif v=='?':
 			count_par=0
@@ -224,8 +219,10 @@ def reduce_tokens(lst,defs,ban=[]):
 			to_add=macro_def[1]
 			if isinstance(macro_def[0],list):
 				del lst[i]
-				for x in range(len(to_add)):
-					lst.insert(i,to_add[x])
+				accu=to_add[:]
+				reduce_tokens(accu,defs,ban+[v])
+				for x in range(len(accu)):
+					lst.insert(i,accu[x])
 					i+=1
 			else:
 				args=[]
@@ -400,6 +397,9 @@ def parse_char(txt):
 		try:return chr_esc[c]
 		except KeyError:raise PreprocError("could not parse char literal '%s'"%txt)
 def tokenize(s):
+	return tokenize_private(s)[:]
+@Utils.run_once
+def tokenize_private(s):
 	ret=[]
 	for match in re_clexer.finditer(s):
 		m=match.group
@@ -431,6 +431,7 @@ def tokenize(s):
 				ret.append((name,v))
 				break
 	return ret
+@Utils.run_once
 def define_name(line):
 	return re_mac.match(line).group(0)
 class c_parser(object):
@@ -451,7 +452,7 @@ class c_parser(object):
 	def cached_find_resource(self,node,filename):
 		try:
 			nd=node.ctx.cache_nd
-		except:
+		except AttributeError:
 			nd=node.ctx.cache_nd={}
 		tup=(node,filename)
 		try:
@@ -462,7 +463,7 @@ class c_parser(object):
 				if getattr(ret,'children',None):
 					ret=None
 				elif ret.is_child_of(node.ctx.bldnode):
-					tmp=node.ctx.srcnode.search(ret.path_from(node.ctx.bldnode))
+					tmp=node.ctx.srcnode.search_node(ret.path_from(node.ctx.bldnode))
 					if tmp and getattr(tmp,'children',None):
 						ret=None
 			nd[tup]=ret
@@ -574,7 +575,7 @@ class c_parser(object):
 				elif token=='define':
 					try:
 						self.defs[define_name(line)]=line
-					except:
+					except Exception:
 						raise PreprocError("Invalid define line %s"%line)
 				elif token=='undef':
 					m=re_mac.match(line)
@@ -593,7 +594,7 @@ def scan(task):
 	except AttributeError:
 		raise Errors.WafError('%r is missing a feature such as "c", "cxx" or "includes": '%task.generator)
 	if go_absolute:
-		nodepaths=incn+standard_includes
+		nodepaths=incn+[task.generator.bld.root.find_dir(x)for x in standard_includes]
 	else:
 		nodepaths=[x for x in incn if x.is_child_of(x.ctx.srcnode)or x.is_child_of(x.ctx.bldnode)]
 	tmp=c_parser(nodepaths)
@@ -601,6 +602,3 @@ def scan(task):
 	if Logs.verbose:
 		debug('deps: deps for %r: %r; unresolved %r'%(task.inputs,tmp.nodes,tmp.names))
 	return(tmp.nodes,tmp.names)
-
-Utils.run_once(tokenize)
-Utils.run_once(define_name)

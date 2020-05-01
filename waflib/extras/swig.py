@@ -90,17 +90,21 @@ def swig_c(self):
 	self.outputs.append(out_node)
 	if not'-o'in self.env['SWIGFLAGS']:
 		self.env.append_value('SWIGFLAGS',['-o',self.outputs[0].abspath()])
+@swigf
 def swig_python(tsk):
 	tsk.set_outputs(tsk.inputs[0].parent.find_or_declare(tsk.module+'.py'))
+@swigf
 def swig_ocaml(tsk):
 	tsk.set_outputs(tsk.inputs[0].parent.find_or_declare(tsk.module+'.ml'))
 	tsk.set_outputs(tsk.inputs[0].parent.find_or_declare(tsk.module+'.mli'))
+@extension(*SWIG_EXTS)
 def i_file(self,node):
 	tsk=self.create_task('swig')
 	tsk.set_inputs(node)
 	tsk.module=getattr(self,'swig_module',None)
 	flags=self.to_list(getattr(self,'swig_flags',[]))
 	tsk.env.append_value('SWIGFLAGS',flags)
+@conf
 def check_swig_version(self):
 	reg_swig=re.compile(r'SWIG Version\s(.*)',re.M)
 	swig_out=self.cmd_and_log('%s -version'%self.env['SWIG'])
@@ -112,8 +116,3 @@ def check_swig_version(self):
 def configure(conf):
 	swig=conf.find_program('swig',var='SWIG')
 	conf.env.SWIGPATH_ST='-I%s'
-
-swigf(swig_python)
-swigf(swig_ocaml)
-extension(*SWIG_EXTS)(i_file)
-conf(check_swig_version)

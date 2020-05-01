@@ -3,26 +3,25 @@
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
 import os,re
-from waflib import Utils,Task,Errors
+from waflib import Utils,Task,Errors,Logs
 from waflib.TaskGen import feature,before_method
-from waflib.Logs import error,warn,debug
 re_bibunit=re.compile(r'\\(?P<type>putbib)\[(?P<file>[^\[\]]*)\]',re.M)
 def bibunitscan(self):
 	node=self.inputs[0]
 	nodes=[]
 	if not node:return nodes
-	code=Utils.readf(node.abspath())
+	code=node.read()
 	for match in re_bibunit.finditer(code):
 		path=match.group('file')
 		if path:
 			for k in['','.bib']:
-				debug('tex: trying %s%s'%(path,k))
+				Logs.debug('tex: trying %s%s'%(path,k))
 				fi=node.parent.find_resource(path+k)
 				if fi:
 					nodes.append(fi)
 			else:
-				debug('tex: could not find %s'%path)
-	debug("tex: found the following bibunit files: %s"%nodes)
+				Logs.debug('tex: could not find %s'%path)
+	Logs.debug("tex: found the following bibunit files: %s"%nodes)
 	return nodes
 exts_deps_tex=['','.ltx','.tex','.bib','.pdf','.png','.eps','.ps']
 exts_tex=['.ltx','.tex']
@@ -37,6 +36,14 @@ class tex(Task.Task):
 	makeindex_fun.__doc__="""
 	Execute the program **makeindex**
 	"""
+	def exec_command(self,cmd,**kw):
+		bld=self.generator.bld
+		try:
+			if not kw.get('cwd',None):
+				kw['cwd']=bld.cwd
+		except AttributeError:
+			bld.cwd=kw['cwd']=bld.variant_dir
+		return Utils.subprocess.Popen(cmd,**kw).wait()
 	def scan_aux(self,node):
 		nodes=[node]
 		re_aux=re.compile(r'\\@input{(?P<file>[^{}]*)}',re.M)
@@ -46,7 +53,7 @@ class tex(Task.Task):
 				path=match.group('file')
 				found=node.parent.find_or_declare(path)
 				if found and found not in nodes:
-					debug('tex: found aux node '+found.abspath())
+					Logs.debug('tex: found aux node '+found.abspath())
 					nodes.append(found)
 					parse_node(found)
 		parse_node(node)
@@ -69,7 +76,7 @@ class tex(Task.Task):
 						add_name=True
 						found=None
 						for k in exts_deps_tex:
-							debug('tex: trying %s%s'%(path,k))
+							Logs.debug('tex: trying %s%s'%(path,k))
 							found=node.parent.find_resource(path+k)
 							if found and not found in self.outputs:
 								nodes.append(found)
@@ -83,7 +90,7 @@ class tex(Task.Task):
 		parse_node(node)
 		for x in nodes:
 			x.parent.get_bld().mkdir()
-		debug("tex: found the following : %s and names %s"%(nodes,names))
+		Logs.debug("tex: found the following : %s and names %s"%(nodes,names))
 		return(nodes,names)
 	def check_status(self,msg,retcode):
 		if retcode!=0:
@@ -97,10 +104,10 @@ class tex(Task.Task):
 					need_bibtex=True
 					break
 		except(OSError,IOError):
-			error('error bibtex scan')
+			Logs.error('error bibtex scan')
 		else:
 			if need_bibtex:
-				warn('calling bibtex')
+				Logs.warn('calling bibtex')
 				self.env.env={}
 				self.env.env.update(os.environ)
 				self.env.env.update({'BIBINPUTS':self.TEXINPUTS,'BSTINPUTS':self.TEXINPUTS})
@@ -109,13 +116,13 @@ class tex(Task.Task):
 	def bibunits(self):
 		try:
 			bibunits=bibunitscan(self)
-		except FSError:
-			error('error bibunitscan')
+		except OSError:
+			Logs.error('error bibunitscan')
 		else:
 			if bibunits:
 				fn=['bu'+str(i)for i in xrange(1,len(bibunits)+1)]
 				if fn:
-					warn('calling bibtex on bibunits')
+					Logs.warn('calling bibtex on bibunits')
 				for f in fn:
 					self.env.env={'BIBINPUTS':self.TEXINPUTS,'BSTINPUTS':self.TEXINPUTS}
 					self.env.SRCFILE=f
@@ -125,9 +132,9 @@ class tex(Task.Task):
 			idx_path=self.idx_node.abspath()
 			os.stat(idx_path)
 		except OSError:
-			warn('index file %s absent, not calling makeindex'%idx_path)
+			Logs.warn('index file %s absent, not calling makeindex'%idx_path)
 		else:
-			warn('calling makeindex')
+			Logs.warn('calling makeindex')
 			self.env.SRCFILE=self.idx_node.name
 			self.env.env={}
 			self.check_status('error when calling makeindex %s'%idx_path,self.makeindex_fun())
@@ -142,9 +149,8 @@ class tex(Task.Task):
 		srcfile=node.abspath()
 		texinputs=self.env.TEXINPUTS or''
 		self.TEXINPUTS=node.parent.get_bld().abspath()+os.pathsep+node.parent.get_src().abspath()+os.pathsep+texinputs+os.pathsep
-		self.aux_node=node.change_ext('.aux')
 		self.cwd=self.inputs[0].parent.get_bld().abspath()
-		warn('first pass on %s'%self.__class__.__name__)
+		Logs.warn('first pass on %s'%self.__class__.__name__)
 		self.env.env={}
 		self.env.env.update(os.environ)
 		self.env.env.update({'TEXINPUTS':self.TEXINPUTS})
@@ -162,11 +168,11 @@ class tex(Task.Task):
 				hashes=[Utils.h_file(x.abspath())for x in self.aux_nodes]
 				hash=Utils.h_list(hashes)
 			except(OSError,IOError):
-				error('could not read aux.h')
+				Logs.error('could not read aux.h')
 				pass
 			if hash and hash==prev_hash:
 				break
-			warn('calling %s'%self.__class__.__name__)
+			Logs.warn('calling %s'%self.__class__.__name__)
 			self.env.env={}
 			self.env.env.update(os.environ)
 			self.env.env.update({'TEXINPUTS':self.TEXINPUTS})
@@ -190,6 +196,8 @@ class pdf2ps(Task.Task):
 	run_str='${PDF2PS} ${PDF2PSFLAGS} ${SRC} ${TGT}'
 	color='BLUE'
 	after=['latex','pdflatex','xelatex']
+@feature('tex')
+@before_method('process_source')
 def apply_tex(self):
 	if not getattr(self,'type',None)in['latex','pdflatex','xelatex']:
 		self.type='pdflatex'
@@ -237,6 +245,3 @@ def configure(self):
 		except self.errors.ConfigurationError:
 			pass
 	v['DVIPSFLAGS']='-Ppdf'
-
-feature('tex')(apply_tex)
-before_method('process_source')(apply_tex)

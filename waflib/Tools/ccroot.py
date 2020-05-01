@@ -2,27 +2,25 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
-import os,sys,re
-from waflib import TaskGen,Task,Utils,Logs,Build,Options,Node,Errors
-from waflib.Logs import error,debug,warn
+import os
+from waflib import Task,Utils,Node,Errors
 from waflib.TaskGen import after_method,before_method,feature,taskgen_method,extension
 from waflib.Tools import c_aliases,c_preproc,c_config,c_osx,c_tests
 from waflib.Configure import conf
+SYSTEM_LIB_PATHS=['/usr/lib64','/usr/lib','/usr/local/lib64','/usr/local/lib']
 USELIB_VARS=Utils.defaultdict(set)
 USELIB_VARS['c']=set(['INCLUDES','FRAMEWORKPATH','DEFINES','CPPFLAGS','CCDEPS','CFLAGS','ARCH'])
 USELIB_VARS['cxx']=set(['INCLUDES','FRAMEWORKPATH','DEFINES','CPPFLAGS','CXXDEPS','CXXFLAGS','ARCH'])
 USELIB_VARS['d']=set(['INCLUDES','DFLAGS'])
+USELIB_VARS['includes']=set(['INCLUDES','FRAMEWORKPATH','ARCH'])
 USELIB_VARS['cprogram']=USELIB_VARS['cxxprogram']=set(['LIB','STLIB','LIBPATH','STLIBPATH','LINKFLAGS','RPATH','LINKDEPS','FRAMEWORK','FRAMEWORKPATH','ARCH'])
 USELIB_VARS['cshlib']=USELIB_VARS['cxxshlib']=set(['LIB','STLIB','LIBPATH','STLIBPATH','LINKFLAGS','RPATH','LINKDEPS','FRAMEWORK','FRAMEWORKPATH','ARCH'])
 USELIB_VARS['cstlib']=USELIB_VARS['cxxstlib']=set(['ARFLAGS','LINKDEPS'])
 USELIB_VARS['dprogram']=set(['LIB','STLIB','LIBPATH','STLIBPATH','LINKFLAGS','RPATH','LINKDEPS'])
 USELIB_VARS['dshlib']=set(['LIB','STLIB','LIBPATH','STLIBPATH','LINKFLAGS','RPATH','LINKDEPS'])
 USELIB_VARS['dstlib']=set(['ARFLAGS','LINKDEPS'])
-USELIB_VARS['go']=set(['GOCFLAGS'])
-USELIB_VARS['goprogram']=set(['GOLFLAGS'])
 USELIB_VARS['asm']=set(['ASFLAGS'])
+@taskgen_method
 def create_compiled_task(self,name,node):
 	out='%s.%d.o'%(node.name,self.idx)
 	task=self.create_task(name,node,node.parent.find_or_declare(out))
@@ -31,6 +29,7 @@ def create_compiled_task(self,name,node):
 	except AttributeError:
 		self.compiled_tasks=[task]
 	return task
+@taskgen_method
 def to_incnodes(self,inlst):
 	lst=[]
 	seen=set([])
@@ -55,6 +54,8 @@ def to_incnodes(self,inlst):
 				lst.append(p)
 				lst.append(v)
 	return lst
+@feature('c','cxx','d','asm','fc','includes')
+@after_method('propagate_uselib_vars','process_source')
 def apply_incpaths(self):
 	lst=self.to_incnodes(self.to_list(getattr(self,'includes',[]))+self.env['INCLUDES'])
 	self.includes_nodes=lst
@@ -62,7 +63,7 @@ def apply_incpaths(self):
 class link_task(Task.Task):
 	color='YELLOW'
 	inst_to=None
-	chmod=Utils.O644
+	chmod=Utils.O755
 	def add_target(self,target):
 		if isinstance(target,str):
 			pattern=self.env[self.__class__.__name__+'_PATTERN']
@@ -85,6 +86,8 @@ def rm_tgt(cls):
 		return old(self)
 	setattr(cls,'run',wrap)
 rm_tgt(stlink_task)
+@feature('c','cxx','d','fc','asm')
+@after_method('process_source')
 def apply_link(self):
 	for x in self.features:
 		if x=='cprogram'and'cxx'in self.features:
@@ -106,6 +109,7 @@ def apply_link(self):
 		inst_to=self.link_task.__class__.inst_to
 	if inst_to:
 		self.install_task=self.bld.install_files(inst_to,self.link_task.outputs[:],env=self.env,chmod=self.link_task.chmod)
+@taskgen_method
 def use_rec(self,name,**kw):
 	if name in self.tmp_use_not or name in self.tmp_use_seen:
 		return
@@ -125,7 +129,7 @@ def use_rec(self,name,**kw):
 		y.tmp_use_var=''
 	else:
 		objects=False
-		if not isinstance(y.link_task,stlink_task):
+		if not isinstance(link_task,stlink_task):
 			stlib=False
 			y.tmp_use_var='LIB'
 		else:
@@ -134,12 +138,15 @@ def use_rec(self,name,**kw):
 	for x in self.to_list(getattr(y,'use',[])):
 		try:
 			p[x].append(name)
-		except:
+		except KeyError:
 			p[x]=[name]
 		self.use_rec(x,objects=objects,stlib=stlib)
+@feature('c','cxx','d','use','fc')
+@before_method('apply_incpaths','propagate_uselib_vars')
+@after_method('apply_link','process_source')
 def process_use(self):
 	use_not=self.tmp_use_not=set([])
-	use_seen=self.tmp_use_seen=[]
+	self.tmp_use_seen=[]
 	use_prec=self.tmp_use_prec={}
 	self.uselib=self.to_list(getattr(self,'uselib',[]))
 	self.includes=self.to_list(getattr(self,'includes',[]))
@@ -193,13 +200,17 @@ def process_use(self):
 	for x in names:
 		try:
 			y=self.bld.get_tgen_by_name(x)
-		except:
+		except Exception:
 			if not self.env['STLIB_'+x]and not x in self.uselib:
 				self.uselib.append(x)
 		else:
 			for k in self.to_list(getattr(y,'uselib',[])):
 				if not self.env['STLIB_'+k]and not k in self.uselib:
 					self.uselib.append(k)
+@taskgen_method
+def accept_node_to_link(self,node):
+	return not node.name.endswith('.pdb')
+@taskgen_method
 def add_objects_from_tgen(self,tg):
 	try:
 		link_task=self.link_task
@@ -208,14 +219,17 @@ def add_objects_from_tgen(self,tg):
 	else:
 		for tsk in getattr(tg,'compiled_tasks',[]):
 			for x in tsk.outputs:
-				if x.name.endswith('.o')or x.name.endswith('.obj'):
+				if self.accept_node_to_link(x):
 					link_task.inputs.append(x)
+@taskgen_method
 def get_uselib_vars(self):
 	_vars=set([])
 	for x in self.features:
 		if x in USELIB_VARS:
 			_vars|=USELIB_VARS[x]
 	return _vars
+@feature('c','cxx','d','fc','javac','cs','uselib','asm')
+@after_method('process_use')
 def propagate_uselib_vars(self):
 	_vars=self.get_uselib_vars()
 	env=self.env
@@ -229,6 +243,8 @@ def propagate_uselib_vars(self):
 	for x in self.to_list(getattr(self,'uselib',[])):
 		for v in _vars:
 			env.append_value(v,env[v+'_'+x])
+@feature('cshlib','cxxshlib','fcshlib')
+@after_method('apply_link')
 def apply_implib(self):
 	if not self.env.DEST_BINFMT=='pe':
 		return
@@ -257,6 +273,8 @@ def apply_implib(self):
 	if not inst_to:
 		return
 	self.implib_install_task=self.bld.install_as('${PREFIX}/lib/%s'%implib.name,implib,self.env)
+@feature('cshlib','cxxshlib','dshlib','fcshlib','vnum')
+@after_method('apply_link')
 def apply_vnum(self):
 	if not getattr(self,'vnum','')or os.name!='posix'or self.env.DEST_BINFMT not in('elf','mac-o'):
 		return
@@ -273,7 +291,7 @@ def apply_vnum(self):
 	if self.env.SONAME_ST:
 		v=self.env.SONAME_ST%name2
 		self.env.append_value('LINKFLAGS',v.split())
-	tsk=self.create_task('vnum',node,[node.parent.find_or_declare(name2),node.parent.find_or_declare(name3)])
+	self.create_task('vnum',node,[node.parent.find_or_declare(name2),node.parent.find_or_declare(name3)])
 	if getattr(self.bld,'is_install',None):
 		self.install_task.hasrun=Task.SKIP_ME
 		bld=self.bld
@@ -316,15 +334,18 @@ class fake_stlib(stlink_task):
 		for x in self.outputs:
 			x.sig=Utils.h_file(x.abspath())
 		return Task.SKIP_ME
+@conf
 def read_shlib(self,name,paths=[]):
 	return self(name=name,features='fake_lib',lib_paths=paths,lib_type='shlib')
+@conf
 def read_stlib(self,name,paths=[]):
 	return self(name=name,features='fake_lib',lib_paths=paths,lib_type='stlib')
-lib_patterns={'shlib':['lib%s.so','%s.so','lib%s.dll','%s.dll'],'stlib':['lib%s.a','%s.a','lib%s.dll','%s.dll','lib%s.lib','%s.lib'],}
+lib_patterns={'shlib':['lib%s.so','%s.so','lib%s.dylib','lib%s.dll','%s.dll'],'stlib':['lib%s.a','%s.a','lib%s.dll','%s.dll','lib%s.lib','%s.lib'],}
+@feature('fake_lib')
 def process_lib(self):
 	node=None
 	names=[x%self.name for x in lib_patterns[self.lib_type]]
-	for x in self.lib_paths+[self.path,'/usr/lib64','/usr/lib','/usr/local/lib64','/usr/local/lib']:
+	for x in self.lib_paths+[self.path]+SYSTEM_LIB_PATHS:
 		if not isinstance(x,Node.Node):
 			x=self.bld.root.find_node(x)or self.path.find_node(x)
 			if not x:
@@ -344,32 +365,21 @@ def process_lib(self):
 class fake_o(Task.Task):
 	def runnable_status(self):
 		return Task.SKIP_ME
+@extension('.o','.obj')
 def add_those_o_files(self,node):
 	tsk=self.create_task('fake_o',[],node)
 	try:
 		self.compiled_tasks.append(tsk)
 	except AttributeError:
 		self.compiled_tasks=[tsk]
-
-taskgen_method(create_compiled_task)
-taskgen_method(to_incnodes)
-feature('c','cxx','d','go','asm','fc','includes')(apply_incpaths)
-after_method('propagate_uselib_vars','process_source')(apply_incpaths)
-feature('c','cxx','d','go','fc','asm')(apply_link)
-after_method('process_source')(apply_link)
-taskgen_method(use_rec)
-feature('c','cxx','d','use','fc')(process_use)
-before_method('apply_incpaths','propagate_uselib_vars')(process_use)
-after_method('apply_link','process_source')(process_use)
-taskgen_method(add_objects_from_tgen)
-taskgen_method(get_uselib_vars)
-feature('c','cxx','d','fc','javac','cs','uselib')(propagate_uselib_vars)
-after_method('process_use')(propagate_uselib_vars)
-feature('cshlib','cxxshlib','fcshlib')(apply_implib)
-after_method('apply_link')(apply_implib)
-feature('cshlib','cxxshlib','dshlib','fcshlib','vnum')(apply_vnum)
-after_method('apply_link')(apply_vnum)
-conf(read_shlib)
-conf(read_stlib)
-feature('fake_lib')(process_lib)
-extension('.o','.obj')(add_those_o_files)
+@feature('fake_obj')
+@before_method('process_source')
+def process_objs(self):
+	for node in self.to_nodes(self.source):
+		self.add_those_o_files(node)
+	self.source=[]
+@conf
+def read_object(self,obj):
+	if not isinstance(obj,self.path.__class__):
+		obj=self.path.find_resource(obj)
+	return self(features='fake_obj',source=obj,name=obj.name)

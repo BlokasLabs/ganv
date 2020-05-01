@@ -23,12 +23,14 @@ app_info='''
 </dict>
 </plist>
 '''
+@feature('c','cxx')
 def set_macosx_deployment_target(self):
 	if self.env['MACOSX_DEPLOYMENT_TARGET']:
 		os.environ['MACOSX_DEPLOYMENT_TARGET']=self.env['MACOSX_DEPLOYMENT_TARGET']
 	elif'MACOSX_DEPLOYMENT_TARGET'not in os.environ:
 		if Utils.unversioned_sys_platform()=='darwin':
 			os.environ['MACOSX_DEPLOYMENT_TARGET']='.'.join(platform.mac_ver()[0].split('.')[:2])
+@taskgen_method
 def create_bundle_dirs(self,name,out):
 	bld=self.bld
 	dir=out.parent.find_or_declare(name)
@@ -44,6 +46,8 @@ def bundle_name_for_output(out):
 	else:
 		name=name+'.app'
 	return name
+@feature('cprogram','cxxprogram')
+@after_method('apply_link')
 def create_task_macapp(self):
 	if self.env['MACAPP']or getattr(self,'mac_app',False):
 		out=self.link_task.outputs[0]
@@ -71,6 +75,8 @@ def create_task_macapp(self):
 					self.bld.install_as(inst_to+'/%s'%rel,node)
 		if getattr(self.bld,'is_install',None):
 			self.install_task.hasrun=Task.SKIP_ME
+@feature('cprogram','cxxprogram')
+@after_method('apply_link')
 def create_task_macplist(self):
 	if self.env['MACAPP']or getattr(self,'mac_app',False):
 		out=self.link_task.outputs[0]
@@ -88,6 +94,8 @@ def create_task_macplist(self):
 			plisttask.code=app_info%self.link_task.outputs[0].name
 		inst_to=getattr(self,'install_path','/Applications')+'/%s/Contents/'%name
 		self.bld.install_files(inst_to,n1)
+@feature('cshlib','cxxshlib')
+@before_method('apply_link','propagate_uselib_vars')
 def apply_bundle(self):
 	if self.env['MACBUNDLE']or getattr(self,'mac_bundle',False):
 		self.env['LINKFLAGS_cshlib']=self.env['LINKFLAGS_cxxshlib']=[]
@@ -110,12 +118,3 @@ class macplist(Task.Task):
 		else:
 			txt=self.inputs[0].read()
 		self.outputs[0].write(txt)
-
-feature('c','cxx')(set_macosx_deployment_target)
-taskgen_method(create_bundle_dirs)
-feature('cprogram','cxxprogram')(create_task_macapp)
-after_method('apply_link')(create_task_macapp)
-feature('cprogram','cxxprogram')(create_task_macplist)
-after_method('apply_link')(create_task_macplist)
-feature('cshlib','cxxshlib')(apply_bundle)
-before_method('apply_link','propagate_uselib_vars')(apply_bundle)

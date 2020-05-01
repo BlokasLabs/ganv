@@ -2,41 +2,35 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
-import os,imp,sys,re,shlex,shutil
-from waflib import Build,Utils,Configure,Task,Options,Logs,TaskGen,Errors,ConfigSet,Runner
-from waflib.TaskGen import before_method,after_method,feature
+import os,re,shlex,sys
+from waflib import Build,Utils,Task,Options,Logs,Errors,ConfigSet,Runner
+from waflib.TaskGen import after_method,feature
 from waflib.Configure import conf
 WAF_CONFIG_H='config.h'
 DEFKEYS='define_key'
 INCKEYS='include_key'
 cfg_ver={'atleast-version':'>=','exact-version':'==','max-version':'<=',}
 SNIP_FUNCTION='''
-	int main() {
+	int main(int argc, char **argv) {
 	void *p;
 	p=(void*)(%s);
 	return 0;
 }
 '''
 SNIP_TYPE='''
-int main() {
+int main(int argc, char **argv) {
 	if ((%(type_name)s *) 0) return 0;
 	if (sizeof (%(type_name)s)) return 0;
-}
-'''
-SNIP_CLASS='''
-int main() {
-	if (
+	return 1;
 }
 '''
 SNIP_EMPTY_PROGRAM='''
-int main() {
+int main(int argc, char **argv) {
 	return 0;
 }
 '''
 SNIP_FIELD='''
-int main() {
+int main(int argc, char **argv) {
 	char *off;
 	off = (char*) &((%(type_name)s*)0)->%(field_name)s;
 	return (size_t) off < sizeof(%(type_name)s);
@@ -44,7 +38,8 @@ int main() {
 '''
 MACRO_TO_DESTOS={'__linux__':'linux','__GNU__':'gnu','__FreeBSD__':'freebsd','__NetBSD__':'netbsd','__OpenBSD__':'openbsd','__sun':'sunos','__hpux':'hpux','__sgi':'irix','_AIX':'aix','__CYGWIN__':'cygwin','__MSYS__':'msys','_UWIN':'uwin','_WIN64':'win32','_WIN32':'win32','__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__':'darwin','__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__':'darwin','__QNX__':'qnx','__native_client__':'nacl'}
 MACRO_TO_DEST_CPU={'__x86_64__':'x86_64','__i386__':'x86','__ia64__':'ia','__mips__':'mips','__sparc__':'sparc','__alpha__':'alpha','__arm__':'arm','__hppa__':'hppa','__powerpc__':'powerpc',}
-def parse_flags(self,line,uselib,env=None,force_static=False):
+@conf
+def parse_flags(self,line,uselib_store,env=None,force_static=False):
 	assert(isinstance(line,str))
 	env=env or self.env
 	app=env.append_value
@@ -53,6 +48,7 @@ def parse_flags(self,line,uselib,env=None,force_static=False):
 	lex.whitespace_split=True
 	lex.commenters=''
 	lst=list(lex)
+	uselib=uselib_store
 	while lst:
 		x=lst.pop(0)
 		st=x[:2]
@@ -64,7 +60,7 @@ def parse_flags(self,line,uselib,env=None,force_static=False):
 			tmp=[x,lst.pop(0)]
 			app('CFLAGS',tmp)
 			app('CXXFLAGS',tmp)
-		elif st=='-D'or(self.env.CXX_NAME=='msvc'and st=='/D'):
+		elif st=='-D'or(env.CXX_NAME=='msvc'and st=='/D'):
 			if not ot:ot=lst.pop(0)
 			app('DEFINES_'+uselib,[ot])
 		elif st=='-l':
@@ -99,10 +95,12 @@ def parse_flags(self,line,uselib,env=None,force_static=False):
 			app('LINKFLAGS_'+uselib,tmp)
 		elif x.endswith('.a')or x.endswith('.so')or x.endswith('.dylib'):
 			appu('LINKFLAGS_'+uselib,[x])
+@conf
 def ret_msg(self,f,kw):
 	if isinstance(f,str):
 		return f
 	return f(kw)
+@conf
 def validate_cfg(self,kw):
 	if not'path'in kw:
 		if not self.env.PKGCONFIG:
@@ -130,6 +128,7 @@ def validate_cfg(self,kw):
 			return
 	if not'msg'in kw:
 		kw['msg']='Checking for %r'%(kw['package']or kw['path'])
+@conf
 def exec_cfg(self,kw):
 	if'atleast_pkgconfig_version'in kw:
 		cmd=[kw['path'],'--atleast-pkgconfig-version=%s'%kw['atleast_pkgconfig_version']]
@@ -155,8 +154,6 @@ def exec_cfg(self,kw):
 		defi=self.env.PKG_CONFIG_DEFINES or{}
 	for key,val in defi.items():
 		lst.append('--define-variable=%s=%s'%(key,val))
-	if kw['package']:
-		lst.extend(Utils.to_list(kw['package']))
 	if'variables'in kw:
 		env=kw.get('env',self.env)
 		uselib=kw.get('uselib_store',kw['package'].upper())
@@ -174,12 +171,14 @@ def exec_cfg(self,kw):
 		if'--static'in args or'--static-libs'in args:
 			static=True
 		lst+=args
+	lst.extend(Utils.to_list(kw['package']))
 	ret=self.cmd_and_log(lst)
 	if not'okmsg'in kw:
 		kw['okmsg']='yes'
 	self.define(self.have_define(kw.get('uselib_store',kw['package'])),1,0)
 	self.parse_flags(ret,kw.get('uselib_store',kw['package'].upper()),kw.get('env',self.env),force_static=static)
 	return ret
+@conf
 def check_cfg(self,*k,**kw):
 	if k:
 		lst=k[0].split()
@@ -191,7 +190,7 @@ def check_cfg(self,*k,**kw):
 	ret=None
 	try:
 		ret=self.exec_cfg(kw)
-	except self.errors.WafError ,e:
+	except self.errors.WafError:
 		if'errmsg'in kw:
 			self.end_msg(kw['errmsg'],'YELLOW')
 		if Logs.verbose>1:
@@ -203,6 +202,7 @@ def check_cfg(self,*k,**kw):
 		if'okmsg'in kw:
 			self.end_msg(self.ret_msg(kw['okmsg'],kw))
 	return ret
+@conf
 def validate_c(self,kw):
 	if not'env'in kw:
 		kw['env']=self.env.derive()
@@ -320,6 +320,7 @@ def validate_c(self,kw):
 	if'define_name'in kw:
 		self.undefine(kw['define_name'])
 	assert'msg'in kw,'invalid parameters, read http://freehackers.org/~tnagy/wafbook/single.html#config_helpers_c'
+@conf
 def post_check(self,*k,**kw):
 	is_success=0
 	if kw['execute']:
@@ -332,7 +333,6 @@ def post_check(self,*k,**kw):
 		is_success=(kw['success']==0)
 	if'define_name'in kw:
 		if'header_name'in kw or'function_name'in kw or'type_name'in kw or'fragment'in kw:
-			nm=kw['define_name']
 			if kw['execute']and kw.get('define_ret',None)and isinstance(is_success,str):
 				self.define(kw['define_name'],is_success,quote=kw.get('quote',1))
 			else:
@@ -358,13 +358,14 @@ def post_check(self,*k,**kw):
 					val=val.rstrip(os.path.sep)
 				self.env.append_unique(k+'_'+kw['uselib_store'],val)
 	return is_success
+@conf
 def check(self,*k,**kw):
 	self.validate_c(kw)
 	self.start_msg(kw['msg'])
 	ret=None
 	try:
 		ret=self.run_c_code(*k,**kw)
-	except self.errors.ConfigurationError ,e:
+	except self.errors.ConfigurationError:
 		self.end_msg(kw['errmsg'],'YELLOW')
 		if Logs.verbose>1:
 			raise
@@ -372,10 +373,12 @@ def check(self,*k,**kw):
 			self.fatal('The configuration failed')
 	else:
 		kw['success']=ret
-		self.end_msg(self.ret_msg(kw['okmsg'],kw))
 	ret=self.post_check(*k,**kw)
 	if not ret:
+		self.end_msg(kw['errmsg'],'YELLOW')
 		self.fatal('The configuration failed %r'%ret)
+	else:
+		self.end_msg(self.ret_msg(kw['okmsg'],kw))
 	return ret
 class test_exec(Task.Task):
 	color='PINK'
@@ -394,30 +397,33 @@ class test_exec(Task.Task):
 				self.generator.bld.retval=self.generator.bld.cmd_and_log([self.inputs[0].abspath()],env=env)
 			else:
 				self.generator.bld.retval=self.generator.bld.exec_command([self.inputs[0].abspath()],env=env)
+@feature('test_exec')
+@after_method('apply_link')
 def test_exec_fun(self):
 	self.create_task('test_exec',self.link_task.outputs[0])
 CACHE_RESULTS=1
 COMPILE_ERRORS=2
+@conf
 def run_c_code(self,*k,**kw):
 	lst=[str(v)for(p,v)in kw.items()if p!='env']
 	h=Utils.h_list(lst)
 	dir=self.bldnode.abspath()+os.sep+(not Utils.is_win32 and'.'or'')+'conf_check_'+Utils.to_hex(h)
 	try:
 		os.makedirs(dir)
-	except:
+	except OSError:
 		pass
 	try:
 		os.stat(dir)
-	except:
+	except OSError:
 		self.fatal('cannot use the configuration test folder %r'%dir)
 	cachemode=getattr(Options.options,'confcache',None)
 	if cachemode==CACHE_RESULTS:
 		try:
 			proj=ConfigSet.ConfigSet(os.path.join(dir,'cache_run_c_code'))
-			ret=proj['cache_run_c_code']
-		except:
+		except OSError:
 			pass
 		else:
+			ret=proj['cache_run_c_code']
 			if isinstance(ret,str)and ret.startswith('Test does not build'):
 				self.fatal(ret)
 			return ret
@@ -453,14 +459,21 @@ def run_c_code(self,*k,**kw):
 		proj['cache_run_c_code']=ret
 		proj.store(os.path.join(dir,'cache_run_c_code'))
 	return ret
+@conf
 def check_cxx(self,*k,**kw):
 	kw['compiler']='cxx'
 	return self.check(*k,**kw)
+@conf
 def check_cc(self,*k,**kw):
 	kw['compiler']='c'
 	return self.check(*k,**kw)
+@conf
 def define(self,key,val,quote=True):
 	assert key and isinstance(key,str)
+	if val is True:
+		val=1
+	elif val in(False,None):
+		val=0
 	if isinstance(val,int)or isinstance(val,float):
 		s='%s=%s'
 	else:
@@ -475,18 +488,21 @@ def define(self,key,val,quote=True):
 	else:
 		self.env.append_value('DEFINES',app)
 	self.env.append_unique(DEFKEYS,key)
+@conf
 def undefine(self,key):
 	assert key and isinstance(key,str)
 	ban=key+'='
 	lst=[x for x in self.env['DEFINES']if not x.startswith(ban)]
 	self.env['DEFINES']=lst
 	self.env.append_unique(DEFKEYS,key)
+@conf
 def define_cond(self,key,val):
 	assert key and isinstance(key,str)
 	if val:
 		self.define(key,1)
 	else:
 		self.undefine(key)
+@conf
 def is_defined(self,key):
 	assert key and isinstance(key,str)
 	ban=key+'='
@@ -494,6 +510,7 @@ def is_defined(self,key):
 		if x.startswith(ban):
 			return True
 	return False
+@conf
 def get_define(self,key):
 	assert key and isinstance(key,str)
 	ban=key+'='
@@ -501,26 +518,30 @@ def get_define(self,key):
 		if x.startswith(ban):
 			return x[len(ban):]
 	return None
+@conf
 def have_define(self,key):
-	return self.__dict__.get('HAVE_PAT','HAVE_%s')%Utils.quote_define_name(key)
-def write_config_header(self,configfile='',guard='',top=False,env=None,defines=True,headers=False,remove=True):
+	return(self.env.HAVE_PAT or'HAVE_%s')%Utils.quote_define_name(key)
+@conf
+def write_config_header(self,configfile='',guard='',top=False,env=None,defines=True,headers=False,remove=True,define_prefix=''):
+	if env:
+		Logs.warn('Cannot pass env to write_config_header')
 	if not configfile:configfile=WAF_CONFIG_H
-	waf_guard=guard or'_%s_WAF'%Utils.quote_define_name(configfile)
+	waf_guard=guard or'W_%s_WAF'%Utils.quote_define_name(configfile)
 	node=top and self.bldnode or self.path.get_bld()
 	node=node.make_node(configfile)
 	node.parent.mkdir()
 	lst=['/* WARNING! All changes made to this file will be lost! */\n']
 	lst.append('#ifndef %s\n#define %s\n'%(waf_guard,waf_guard))
-	lst.append(self.get_config_header(defines,headers))
+	lst.append(self.get_config_header(defines,headers,define_prefix=define_prefix))
 	lst.append('\n#endif /* %s */\n'%waf_guard)
 	node.write('\n'.join(lst))
-	env=env or self.env
-	env.append_unique(Build.CFG_FILES,[node.abspath()])
+	self.env.append_unique(Build.CFG_FILES,[node.abspath()])
 	if remove:
 		for key in self.env[DEFKEYS]:
 			self.undefine(key)
 		self.env[DEFKEYS]=[]
-def get_config_header(self,defines=True,headers=False):
+@conf
+def get_config_header(self,defines=True,headers=False,define_prefix=''):
 	lst=[]
 	if headers:
 		for x in self.env[INCKEYS]:
@@ -529,27 +550,33 @@ def get_config_header(self,defines=True,headers=False):
 		for x in self.env[DEFKEYS]:
 			if self.is_defined(x):
 				val=self.get_define(x)
-				lst.append('#define %s %s'%(x,val))
+				lst.append('#define %s %s'%(define_prefix+x,val))
 			else:
-				lst.append('/* #undef %s */'%x)
+				lst.append('/* #undef %s */'%(define_prefix+x))
 	return"\n".join(lst)
+@conf
 def cc_add_flags(conf):
 	conf.add_os_flags('CPPFLAGS','CFLAGS')
 	conf.add_os_flags('CFLAGS')
+@conf
 def cxx_add_flags(conf):
 	conf.add_os_flags('CPPFLAGS','CXXFLAGS')
 	conf.add_os_flags('CXXFLAGS')
+@conf
 def link_add_flags(conf):
 	conf.add_os_flags('LINKFLAGS')
 	conf.add_os_flags('LDFLAGS','LINKFLAGS')
+@conf
 def cc_load_tools(conf):
 	if not conf.env.DEST_OS:
 		conf.env.DEST_OS=Utils.unversioned_sys_platform()
 	conf.load('c')
+@conf
 def cxx_load_tools(conf):
 	if not conf.env.DEST_OS:
 		conf.env.DEST_OS=Utils.unversioned_sys_platform()
 	conf.load('cxx')
+@conf
 def get_cc_version(conf,cc,gcc=False,icc=False):
 	cmd=cc+['-dM','-E','-']
 	env=conf.env.env or None
@@ -557,10 +584,10 @@ def get_cc_version(conf,cc,gcc=False,icc=False):
 		p=Utils.subprocess.Popen(cmd,stdin=Utils.subprocess.PIPE,stdout=Utils.subprocess.PIPE,stderr=Utils.subprocess.PIPE,env=env)
 		p.stdin.write('\n')
 		out=p.communicate()[0]
-	except:
+	except Exception:
 		conf.fatal('Could not determine the compiler version %r'%cmd)
 	if not isinstance(out,str):
-		out=out.decode(sys.stdout.encoding)
+		out=out.decode(sys.stdout.encoding or'iso8859-1')
 	if gcc:
 		if out.find('__INTEL_COMPILER')>=0:
 			conf.fatal('The intel compiler pretends to be gcc')
@@ -570,7 +597,7 @@ def get_cc_version(conf,cc,gcc=False,icc=False):
 		conf.fatal('Not icc/icpc')
 	k={}
 	if icc or gcc:
-		out=out.split('\n')
+		out=out.splitlines()
 		for line in out:
 			lst=shlex.split(line)
 			if len(lst)>2:
@@ -610,21 +637,28 @@ def get_cc_version(conf,cc,gcc=False,icc=False):
 			ver=k['__INTEL_COMPILER']
 			conf.env['CC_VERSION']=(ver[:-2],ver[-2],ver[-1])
 		else:
-			conf.env['CC_VERSION']=(k['__GNUC__'],k['__GNUC_MINOR__'],k['__GNUC_PATCHLEVEL__'])
+			if isD('__clang__'):
+				conf.env['CC_VERSION']=(k['__clang_major__'],k['__clang_minor__'],k['__clang_patchlevel__'])
+			else:
+				conf.env['CC_VERSION']=(k['__GNUC__'],k['__GNUC_MINOR__'],k['__GNUC_PATCHLEVEL__'])
 	return k
+@conf
 def get_xlc_version(conf,cc):
-	version_re=re.compile(r"IBM XL C/C\+\+.*, V(?P<major>\d*)\.(?P<minor>\d*)",re.I).search
 	cmd=cc+['-qversion']
 	try:
 		out,err=conf.cmd_and_log(cmd,output=0)
 	except Errors.WafError:
 		conf.fatal('Could not find xlc %r'%cmd)
-	if out:match=version_re(out)
-	else:match=version_re(err)
-	if not match:
+	for v in(r"IBM XL C/C\+\+.* V(?P<major>\d*)\.(?P<minor>\d*)"):
+		version_re=re.compile(v,re.I).search
+		match=version_re(out or err)
+		if match:
+			k=match.groupdict()
+			conf.env['CC_VERSION']=(k['major'],k['minor'])
+			break
+	else:
 		conf.fatal('Could not determine the XLC version.')
-	k=match.groupdict()
-	conf.env['CC_VERSION']=(k['major'],k['minor'])
+@conf
 def add_as_needed(self):
 	if self.env.DEST_BINFMT=='elf'and'gcc'in(self.env.CXX_NAME,self.env.CC_NAME):
 		self.env.append_unique('LINKFLAGS','--as-needed')
@@ -633,6 +667,8 @@ class cfgtask(Task.TaskBase):
 		return''
 	def runnable_status(self):
 		return Task.RUN_ME
+	def uid(self):
+		return Utils.SIG_NIL
 	def run(self):
 		conf=self.conf
 		bld=Build.BuildContext(top_dir=conf.srcnode.abspath(),out_dir=conf.bldnode.abspath())
@@ -642,8 +678,9 @@ class cfgtask(Task.TaskBase):
 		bld.logger=self.logger
 		try:
 			bld.check(**self.args)
-		except:
+		except Exception:
 			return 1
+@conf
 def multicheck(self,*k,**kw):
 	self.start_msg(kw.get('msg','Executing %d configuration tests'%len(k)))
 	class par(object):
@@ -652,6 +689,7 @@ def multicheck(self,*k,**kw):
 			self.cache_global=Options.cache_global
 			self.nocache=Options.options.nocache
 			self.returned_tasks=[]
+			self.task_sigs={}
 		def total(self):
 			return len(tasks)
 		def to_log(self,*k,**kw):
@@ -680,34 +718,3 @@ def multicheck(self,*k,**kw):
 			self.end_msg(kw.get('errmsg','no'),color='YELLOW')
 			self.fatal(kw.get('fatalmsg',None)or'One of the tests has failed, see the config.log for more information')
 	self.end_msg('ok')
-
-conf(parse_flags)
-conf(ret_msg)
-conf(validate_cfg)
-conf(exec_cfg)
-conf(check_cfg)
-conf(validate_c)
-conf(post_check)
-conf(check)
-feature('test_exec')(test_exec_fun)
-after_method('apply_link')(test_exec_fun)
-conf(run_c_code)
-conf(check_cxx)
-conf(check_cc)
-conf(define)
-conf(undefine)
-conf(define_cond)
-conf(is_defined)
-conf(get_define)
-conf(have_define)
-conf(write_config_header)
-conf(get_config_header)
-conf(cc_add_flags)
-conf(cxx_add_flags)
-conf(link_add_flags)
-conf(cc_load_tools)
-conf(cxx_load_tools)
-conf(get_cc_version)
-conf(get_xlc_version)
-conf(add_as_needed)
-conf(multicheck)

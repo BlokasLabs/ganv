@@ -6,6 +6,8 @@ import os
 from waflib import Task,Options,Utils
 from waflib.TaskGen import before_method,feature,after_method,Task,extension
 from waflib.Configure import conf
+@feature('rubyext')
+@before_method('apply_incpaths','apply_lib_vars','apply_bundle','apply_link')
 def init_rubyext(self):
 	self.install_path='${ARCHDIR_RUBY}'
 	self.uselib=self.to_list(getattr(self,'uselib',''))
@@ -13,8 +15,11 @@ def init_rubyext(self):
 		self.uselib.append('RUBY')
 	if not'RUBYEXT'in self.uselib:
 		self.uselib.append('RUBYEXT')
+@feature('rubyext')
+@before_method('apply_link','propagate_uselib')
 def apply_ruby_so_name(self):
 	self.env['cshlib_PATTERN']=self.env['cxxshlib_PATTERN']=self.env['rubyext_PATTERN']
+@conf
 def check_ruby_version(self,minver=()):
 	if Options.options.rubybinary:
 		self.env.RUBY=Options.options.rubybinary
@@ -23,12 +28,12 @@ def check_ruby_version(self,minver=()):
 	ruby=self.env.RUBY
 	try:
 		version=self.cmd_and_log([ruby,'-e','puts defined?(VERSION) ? VERSION : RUBY_VERSION']).strip()
-	except:
+	except Exception:
 		self.fatal('could not determine ruby version')
 	self.env.RUBY_VERSION=version
 	try:
 		ver=tuple(map(int,version.split(".")))
-	except:
+	except Exception:
 		self.fatal('unsupported ruby version %r'%version)
 	cver=''
 	if minver:
@@ -38,6 +43,7 @@ def check_ruby_version(self,minver=()):
 	else:
 		cver=ver
 	self.msg('Checking for ruby version %s'%str(minver or''),cver)
+@conf
 def check_ruby_ext_devel(self):
 	if not self.env.RUBY:
 		self.fatal('ruby detection is required first')
@@ -77,14 +83,16 @@ def check_ruby_ext_devel(self):
 		self.env.LIBDIR_RUBY=Options.options.rubylibdir
 	else:
 		self.env.LIBDIR_RUBY=read_config('sitelibdir')[0]
+@conf
 def check_ruby_module(self,module_name):
 	self.start_msg('Ruby module %s'%module_name)
 	try:
 		self.cmd_and_log([self.env['RUBY'],'-e','require \'%s\';puts 1'%module_name])
-	except:
+	except Exception:
 		self.end_msg(False)
 		self.fatal('Could not find the ruby module %r'%module_name)
 	self.end_msg(True)
+@extension('.rb')
 def process(self,node):
 	tsk=self.create_task('run_ruby',node)
 class run_ruby(Task.Task):
@@ -93,12 +101,3 @@ def options(opt):
 	opt.add_option('--with-ruby-archdir',type='string',dest='rubyarchdir',help='Specify directory where to install arch specific files')
 	opt.add_option('--with-ruby-libdir',type='string',dest='rubylibdir',help='Specify alternate ruby library path')
 	opt.add_option('--with-ruby-binary',type='string',dest='rubybinary',help='Specify alternate ruby binary')
-
-feature('rubyext')(init_rubyext)
-before_method('apply_incpaths','apply_lib_vars','apply_bundle','apply_link')(init_rubyext)
-feature('rubyext')(apply_ruby_so_name)
-before_method('apply_link','propagate_uselib')(apply_ruby_so_name)
-conf(check_ruby_version)
-conf(check_ruby_ext_devel)
-conf(check_ruby_module)
-extension('.rb')(process)

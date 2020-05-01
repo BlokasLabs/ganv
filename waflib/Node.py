@@ -2,8 +2,6 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 import os,re,sys,shutil
 from waflib import Utils,Errors
 exclude_regs='''
@@ -56,7 +54,7 @@ if sys.platform=='cygwin':
 elif Utils.is_win32:
 	split_path=split_path_win32
 class Node(object):
-	__slots__=('name','sig','children','parent','cache_abspath','cache_isdir')
+	__slots__=('name','sig','children','parent','cache_abspath','cache_isdir','cache_sig')
 	def __init__(self,name,parent):
 		self.name=name
 		self.parent=parent
@@ -83,16 +81,10 @@ class Node(object):
 		return id(self)==id(node)
 	def __copy__(self):
 		raise Errors.WafError('nodes are not supposed to be copied')
-	def read(self,flags='r'):
-		return Utils.readf(self.abspath(),flags)
-	def write(self,data,flags='w'):
-		f=None
-		try:
-			f=open(self.abspath(),flags)
-			f.write(data)
-		finally:
-			if f:
-				f.close()
+	def read(self,flags='r',encoding='ISO8859-1'):
+		return Utils.readf(self.abspath(),flags,encoding)
+	def write(self,data,flags='w',encoding='ISO8859-1'):
+		Utils.writef(self.abspath(),data,flags,encoding)
 	def chmod(self,val):
 		os.chmod(self.abspath(),val)
 	def delete(self):
@@ -101,12 +93,11 @@ class Node(object):
 				shutil.rmtree(self.abspath())
 			else:
 				os.unlink(self.abspath())
-		except:
+		except OSError:
 			pass
-		try:
-			delattr(self,'children')
-		except:
-			pass
+		self.evict()
+	def evict(self):
+		del self.parent.children[self.name]
 	def suffix(self):
 		k=max(0,self.name.rfind('.'))
 		return self.name[k:]
@@ -126,7 +117,7 @@ class Node(object):
 			return
 		try:
 			self.parent.mkdir()
-		except:
+		except OSError:
 			pass
 		if self.name:
 			try:
@@ -137,7 +128,7 @@ class Node(object):
 				raise Errors.WafError('Could not create the directory %s'%self.abspath())
 			try:
 				self.children
-			except:
+			except AttributeError:
 				self.children={}
 		self.cache_isdir=True
 	def find_node(self,lst):
@@ -149,22 +140,26 @@ class Node(object):
 				cur=cur.parent or cur
 				continue
 			try:
-				if x in cur.children:
+				ch=cur.children
+			except AttributeError:
+				cur.children={}
+			else:
+				try:
 					cur=cur.children[x]
 					continue
-			except:
-				cur.children={}
+				except KeyError:
+					pass
 			cur=self.__class__(x,cur)
 			try:
 				os.stat(cur.abspath())
-			except:
-				del cur.parent.children[x]
+			except OSError:
+				cur.evict()
 				return None
 		ret=cur
 		try:
 			os.stat(ret.abspath())
-		except:
-			del ret.parent.children[ret.name]
+		except OSError:
+			ret.evict()
 			return None
 		try:
 			while not getattr(cur.parent,'cache_isdir',None):
@@ -189,19 +184,19 @@ class Node(object):
 				cur.children={}
 			cur=self.__class__(x,cur)
 		return cur
-	def search(self,lst):
+	def search_node(self,lst):
 		if isinstance(lst,str):
 			lst=[x for x in split_path(lst)if x and x!='.']
 		cur=self
-		try:
-			for x in lst:
-				if x=='..':
-					cur=cur.parent or cur
-				else:
+		for x in lst:
+			if x=='..':
+				cur=cur.parent or cur
+			else:
+				try:
 					cur=cur.children[x]
-			return cur
-		except:
-			pass
+				except(AttributeError,KeyError):
+					return None
+		return cur
 	def path_from(self,node):
 		c1=self
 		c2=node
@@ -229,7 +224,7 @@ class Node(object):
 	def abspath(self):
 		try:
 			return self.cache_abspath
-		except:
+		except AttributeError:
 			pass
 		if os.sep=='/':
 			if not self.parent:
@@ -259,11 +254,12 @@ class Node(object):
 		dircont.sort()
 		try:
 			lst=set(self.children.keys())
+		except AttributeError:
+			self.children={}
+		else:
 			if remove:
 				for x in lst-set(dircont):
-					del self.children[x]
-		except:
-			self.children={}
+					self.children[x].evict()
 		for name in dircont:
 			npats=accept(name,pats)
 			if npats and npats[0]:
@@ -288,6 +284,7 @@ class Node(object):
 		dir=kw.get('dir',False)
 		excl=kw.get('excl',exclude_regs)
 		incl=k and k[0]or kw.get('incl','**')
+		reflags=kw.get('ignorecase',0)and re.I
 		def to_pat(s):
 			lst=Utils.to_list(s)
 			ret=[]
@@ -304,7 +301,7 @@ class Node(object):
 						k=k.replace('.','[.]').replace('*','.*').replace('?','.').replace('+','\\+')
 						k='^%s$'%k
 						try:
-							accu.append(re.compile(k))
+							accu.append(re.compile(k,flags=reflags))
 						except Exception ,e:
 							raise Errors.WafError("Invalid pattern: %s"%k,e)
 				ret.append(accu)
@@ -334,31 +331,6 @@ class Node(object):
 		if kw.get('flat',False):
 			return' '.join([x.path_from(self)for x in ret])
 		return ret
-	def find_nodes(self,find_dirs=True,find_files=True,match_fun=lambda x:True):
-		x="""
-		Recursively finds nodes::
-
-			def configure(cnf):
-				cnf.find_nodes()
-
-		:param find_dirs: whether to return directories
-		:param find_files: whether to return files
-		:param match_fun: matching function, taking a node as parameter
-		:rtype generator
-		:return: a generator that iterates over all the requested files
-		"""
-		files=self.listdir()
-		for f in files:
-			node=self.make_node([f])
-			if os.path.isdir(node.abspath()):
-				if find_dirs and match_fun(node):
-					yield node
-				gen=node.find_nodes(find_dirs,find_files,match_fun)
-				for g in gen:
-					yield g
-			else:
-				if find_files and match_fun(node):
-					yield node
 	def is_src(self):
 		cur=self
 		x=id(self.ctx.srcnode)
@@ -412,38 +384,29 @@ class Node(object):
 	def find_resource(self,lst):
 		if isinstance(lst,str):
 			lst=[x for x in split_path(lst)if x and x!='.']
-		node=self.get_bld().search(lst)
+		node=self.get_bld().search_node(lst)
 		if not node:
 			self=self.get_src()
 			node=self.find_node(lst)
-		try:
-			pat=node.abspath()
-			if os.path.isdir(pat):
+		if node:
+			if os.path.isdir(node.abspath()):
 				return None
-		except:
-			pass
 		return node
 	def find_or_declare(self,lst):
 		if isinstance(lst,str):
 			lst=[x for x in split_path(lst)if x and x!='.']
-		node=self.get_bld().search(lst)
+		node=self.get_bld().search_node(lst)
 		if node:
 			if not os.path.isfile(node.abspath()):
 				node.sig=None
-				try:
-					node.parent.mkdir()
-				except:
-					pass
+				node.parent.mkdir()
 			return node
 		self=self.get_src()
 		node=self.find_node(lst)
 		if node:
 			if not os.path.isfile(node.abspath()):
 				node.sig=None
-				try:
-					node.parent.mkdir()
-				except:
-					pass
+				node.parent.mkdir()
 			return node
 		node=self.get_bld().make_node(lst)
 		node.parent.mkdir()
@@ -490,17 +453,14 @@ class Node(object):
 		return self.bld_dir()+os.sep+s
 	def get_bld_sig(self):
 		try:
-			ret=self.ctx.hash_cache[id(self)]
-		except KeyError:
-			pass
+			return self.cache_sig
 		except AttributeError:
-			self.ctx.hash_cache={}
-		else:
-			return ret
+			pass
 		if not self.is_bld()or self.ctx.bldnode is self.ctx.srcnode:
 			self.sig=Utils.h_file(self.abspath())
-		self.ctx.hash_cache[id(self)]=ret=self.sig
+		self.cache_sig=ret=self.sig
 		return ret
+	search=search_node
 pickle_lock=Utils.threading.Lock()
 class Nod3(Node):
 	pass

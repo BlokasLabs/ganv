@@ -28,8 +28,9 @@
 #include "ganv/canvas-base.h"
 #include "ganv/group.h"
 
-#include "./gettext.h"
 #include "./ganv-marshal.h"
+#include "./ganv-private.h"
+#include "./gettext.h"
 
 /* We must run our idle update handler *before* GDK wants to redraw. */
 #define CANVAS_IDLE_PRIORITY (GDK_PRIORITY_REDRAW - 5)
@@ -61,9 +62,7 @@ enum {
 	ITEM_LAST_SIGNAL
 };
 
-static void ganv_item_class_init(GanvItemClass* class);
-static void ganv_item_init(GanvItem* item);
-static int  emit_event(GanvCanvasBase* canvas, GdkEvent* event);
+static int emit_event(GanvCanvasBase* canvas, GdkEvent* event);
 
 static guint item_signals[ITEM_LAST_SIGNAL];
 
@@ -217,6 +216,7 @@ ganv_item_construct(GanvItem* item, GanvItem* parent,
 
 	item->parent = parent;
 	item->canvas = item->parent->canvas;
+	item->layer = 0;
 
 	g_object_set_valist(G_OBJECT(item), first_arg_name, args);
 
@@ -403,6 +403,18 @@ ganv_item_set_valist(GanvItem* item, const gchar* first_arg_name, va_list args)
 	item->canvas->need_repick = TRUE;
 }
 
+void
+ganv_item_raise(GanvItem* item)
+{
+	++item->layer;
+}
+
+void
+ganv_item_lower(GanvItem* item)
+{
+	--item->layer;
+}
+
 /**
  * ganv_item_move:
  * @item: A canvas item.
@@ -420,90 +432,6 @@ ganv_item_move(GanvItem* item, double dx, double dy)
 
 	ganv_item_request_update(item);
 	item->canvas->need_repick = TRUE;
-}
-
-/* Convenience function to reorder items in a group's child list.  This puts the
- * specified link after the "before" link. Returns TRUE if the list was changed.
- */
-#if 0
-static gboolean
-put_item_after(GList* link, GList* before)
-{
-	GanvGroup* parent;
-	GList*     old_before, * old_after;
-	GList*     after;
-
-	parent = GANV_GROUP(GANV_ITEM(link->data)->parent);
-
-	if (before) {
-		after = before->next;
-	} else {
-		after = parent->item_list;
-	}
-
-	if (( before == link) || ( after == link) ) {
-		return FALSE;
-	}
-
-	/* Unlink */
-
-	old_before = link->prev;
-	old_after  = link->next;
-
-	if (old_before) {
-		old_before->next = old_after;
-	} else {
-		parent->item_list = old_after;
-	}
-
-	if (old_after) {
-		old_after->prev = old_before;
-	} else {
-		parent->item_list_end = old_before;
-	}
-
-	/* Relink */
-
-	link->prev = before;
-	if (before) {
-		before->next = link;
-	} else {
-		parent->item_list = link;
-	}
-
-	link->next = after;
-	if (after) {
-		after->prev = link;
-	} else {
-		parent->item_list_end = link;
-	}
-
-	return TRUE;
-}
-#endif
-
-/**
- * ganv_item_raise_to_top:
- * @item: A canvas item.
- *
- * Raises an item to the top of its parent's stack.
- **/
-void
-ganv_item_raise_to_top(GanvItem* item)
-{
-	fprintf(stderr, "FIXME: ganv_item_raise_to_top\n");
-}
-
-/**
- * ganv_item_lower_to_bottom:
- * @item: A canvas item.
- *
- * Lowers an item to the bottom of its parent's stack.
- **/
-void
-ganv_item_lower_to_bottom(GanvItem* item)
-{
-	fprintf(stderr, "FIXME: ganv_item_lower_to_bottom\n");
 }
 
 /**
@@ -844,8 +772,6 @@ enum {
 	LAST_SIGNAL
 };
 
-static void ganv_canvas_base_class_init(GanvCanvasBaseClass* class);
-static void ganv_canvas_base_init(GanvCanvasBase* canvas);
 static void ganv_canvas_base_destroy(GtkObject* object);
 static void ganv_canvas_base_map(GtkWidget* widget);
 static void ganv_canvas_base_unmap(GtkWidget* widget);
@@ -2404,7 +2330,7 @@ ganv_canvas_base_request_redraw(GanvCanvasBase* canvas, int x1, int y1, int x2, 
 		return;
 	}
 
-	IRect* r = g_malloc(sizeof(IRect));
+	IRect* r = (IRect*)g_malloc(sizeof(IRect));
 	*r = rect;
 
 	canvas->redraw_region = g_slist_prepend(canvas->redraw_region, r);
@@ -2599,13 +2525,13 @@ boolean_handled_accumulator(GSignalInvocationHint* ihint,
 
 /* Class initialization function for GanvItemClass */
 static void
-ganv_item_class_init(GanvItemClass* class)
+ganv_item_class_init(GanvItemClass* klass)
 {
 	GObjectClass* gobject_class;
 
-	gobject_class = (GObjectClass*)class;
+	gobject_class = (GObjectClass*)klass;
 
-	item_parent_class = g_type_class_peek_parent(class);
+	item_parent_class = (GtkObjectClass*)g_type_class_peek_parent(klass);
 
 	gobject_class->set_property = ganv_item_set_property;
 	gobject_class->get_property = ganv_item_get_property;
@@ -2641,7 +2567,7 @@ ganv_item_class_init(GanvItemClass* class)
 
 	item_signals[ITEM_EVENT]
 	    = g_signal_new("event",
-	                   G_TYPE_FROM_CLASS(class),
+	                   G_TYPE_FROM_CLASS(klass),
 	                   G_SIGNAL_RUN_LAST,
 	                   G_STRUCT_OFFSET(GanvItemClass, event),
 	                   boolean_handled_accumulator, NULL,
@@ -2651,10 +2577,10 @@ ganv_item_class_init(GanvItemClass* class)
 
 	gobject_class->dispose = ganv_item_dispose;
 
-	class->realize   = ganv_item_realize;
-	class->unrealize = ganv_item_unrealize;
-	class->map       = ganv_item_map;
-	class->unmap     = ganv_item_unmap;
-	class->update    = ganv_item_update;
-	class->point     = ganv_item_point;
+	klass->realize   = ganv_item_realize;
+	klass->unrealize = ganv_item_unrealize;
+	klass->map       = ganv_item_map;
+	klass->unmap     = ganv_item_unmap;
+	klass->update    = ganv_item_update;
+	klass->point     = ganv_item_point;
 }

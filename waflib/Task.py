@@ -2,8 +2,6 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 import os,shutil,re,tempfile
 from waflib import Utils,Logs,Errors
 NOT_RUN=0
@@ -77,7 +75,7 @@ class store_task_type(type):
 				cls.hcode=Utils.h_fun(cls.run)
 			if not getattr(cls,'nocache',None):
 				cls=cache_outputs(cls)
-			classes[name]=cls
+			getattr(cls,'register',classes)[name]=cls
 evil=store_task_type('evil',(object,),{})
 class TaskBase(evil):
 	color='GREEN'
@@ -117,7 +115,7 @@ class TaskBase(evil):
 			return
 		try:
 			del self.generator.bld.task_sigs[self.uid()]
-		except:
+		except KeyError:
 			pass
 		try:
 			self.generator.bld.returned_tasks.append(self)
@@ -235,13 +233,19 @@ class Task(TaskBase):
 		self.run_after=set([])
 	def __str__(self):
 		env=self.env
-		src_str=' '.join([a.nice_path(env)for a in self.inputs])
-		tgt_str=' '.join([a.nice_path(env)for a in self.outputs])
+		src_str=' '.join([a.nice_path()for a in self.inputs])
+		tgt_str=' '.join([a.nice_path()for a in self.outputs])
 		if self.outputs:sep=' -> '
 		else:sep=''
 		return'%s: %s%s%s\n'%(self.__class__.__name__.replace('_task',''),src_str,sep,tgt_str)
 	def __repr__(self):
-		return"".join(['\n\t{task %r: '%id(self),self.__class__.__name__," ",",".join([x.name for x in self.inputs])," -> ",",".join([x.name for x in self.outputs]),'}'])
+		try:
+			ins=",".join([x.name for x in self.inputs])
+			outs=",".join([x.name for x in self.outputs])
+		except AttributeError:
+			ins=",".join([str(x)for x in self.inputs])
+			outs=",".join([str(x)for x in self.outputs])
+		return"".join(['\n\t{task %r: '%id(self),self.__class__.__name__," ",ins," -> ",outs,'}'])
 	def uid(self):
 		try:
 			return self.uid_
@@ -357,15 +361,15 @@ class Task(TaskBase):
 			try:
 				if prev==self.compute_sig_implicit_deps():
 					return prev
-			except:
+			except Exception:
 				for x in bld.node_deps.get(self.uid(),[]):
 					if x.is_child_of(bld.srcnode):
 						try:
 							os.stat(x.abspath())
-						except:
+						except OSError:
 							try:
 								del x.parent.children[x.name]
-							except:
+							except KeyError:
 								pass
 			del bld.task_sigs[(key,'imp')]
 			raise Errors.TaskRescan('rescan')
@@ -377,12 +381,12 @@ class Task(TaskBase):
 		self.are_implicit_nodes_ready()
 		try:
 			bld.task_sigs[(key,'imp')]=sig=self.compute_sig_implicit_deps()
-		except:
+		except Exception:
 			if Logs.verbose:
 				for k in bld.node_deps.get(self.uid(),[]):
 					try:
 						k.get_bld_sig()
-					except:
+					except Exception:
 						Logs.warn('Missing signature for node %r (may cause rebuilds)'%k)
 		else:
 			return sig
@@ -397,7 +401,7 @@ class Task(TaskBase):
 		bld=self.generator.bld
 		try:
 			cache=bld.dct_implicit_nodes
-		except:
+		except AttributeError:
 			bld.dct_implicit_nodes=cache={}
 		try:
 			dct=cache[bld.cur]
@@ -456,7 +460,7 @@ class Task(TaskBase):
 		tmpdir=tempfile.mkdtemp(prefix=self.generator.bld.cache_global+os.sep+'waf')
 		try:
 			shutil.rmtree(dname)
-		except:
+		except Exception:
 			pass
 		try:
 			for node in self.outputs:
@@ -465,7 +469,7 @@ class Task(TaskBase):
 		except(OSError,IOError):
 			try:
 				shutil.rmtree(tmpdir)
-			except:
+			except Exception:
 				pass
 		else:
 			try:
@@ -473,12 +477,12 @@ class Task(TaskBase):
 			except OSError:
 				try:
 					shutil.rmtree(tmpdir)
-				except:
+				except Exception:
 					pass
 			else:
 				try:
 					os.chmod(dname,Utils.O755)
-				except:
+				except Exception:
 					pass
 def is_before(t1,t2):
 	to_list=Utils.to_list
@@ -521,8 +525,9 @@ def set_precedence_constraints(tasks):
 				b=i
 			else:
 				continue
+			aval=set(cstr_groups[keys[a]])
 			for x in cstr_groups[keys[b]]:
-				x.run_after.update(cstr_groups[keys[a]])
+				x.run_after.update(aval)
 def funex(c):
 	dc={}
 	exec(c,dc)
@@ -566,7 +571,7 @@ def compile_fun_shell(line):
 	if parm:parm="%% (%s) "%(',\n\t\t'.join(parm))
 	else:parm=''
 	c=COMPILE_TEMPLATE_SHELL%(line,parm)
-	Logs.debug('action: %s'%c)
+	Logs.debug('action: %s'%c.strip().splitlines())
 	return(funex(c),dvars)
 def compile_fun_noshell(line):
 	extr=[]
@@ -612,7 +617,7 @@ def compile_fun_noshell(line):
 		if params[-1]:
 			app("lst.extend(%r)"%params[-1].split())
 	fun=COMPILE_TEMPLATE_NOSHELL%"\n\t".join(buf)
-	Logs.debug('action: %s'%fun)
+	Logs.debug('action: %s'%fun.strip().splitlines())
 	return(funex(fun),dvars)
 def compile_fun(line,shell=False):
 	if line.find('<')>0 or line.find('>')>0 or line.find('&&')>0:

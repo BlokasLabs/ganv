@@ -7,6 +7,8 @@ from waflib import Configure,TaskGen,Task,Utils,Runner,Options,Build,Logs
 import waflib.Tools.ccroot
 from waflib.TaskGen import feature,before_method
 from waflib.Logs import error
+@before_method('process_source')
+@feature('intltool_in')
 def apply_intltool_in_f(self):
 	try:self.meths.remove('process_source')
 	except ValueError:pass
@@ -27,6 +29,7 @@ def apply_intltool_in_f(self):
 		inst=getattr(self,'install_path','${LOCALEDIR}')
 		if inst:
 			self.bld.install_files(inst,task.outputs)
+@feature('intltool_po')
 def apply_intltool_po(self):
 	try:self.meths.remove('process_source')
 	except ValueError:pass
@@ -72,7 +75,3 @@ def configure(conf):
 	conf.define('DATADIR',datadir.replace('\\','\\\\'))
 	if conf.env.CC or conf.env.CXX:
 		conf.check(header_name='locale.h')
-
-before_method('process_source')(apply_intltool_in_f)
-feature('intltool_in')(apply_intltool_in_f)
-feature('intltool_po')(apply_intltool_po)

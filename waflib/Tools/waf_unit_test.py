@@ -6,6 +6,8 @@ import os,sys
 from waflib.TaskGen import feature,after_method
 from waflib import Utils,Task,Logs,Options
 testlock=Utils.threading.Lock()
+@feature('test')
+@after_method('apply_link')
 def make_test(self):
 	if getattr(self,'link_task',None):
 		self.create_task('utest',self.link_task.outputs)
@@ -14,6 +16,8 @@ class utest(Task.Task):
 	after=['vnum','inst']
 	vars=[]
 	def runnable_status(self):
+		if getattr(Options.options,'no_tests',False):
+			return Task.SKIP_ME
 		ret=super(utest,self).runnable_status()
 		if ret==Task.SKIP_ME:
 			if getattr(Options.options,'all_tests',False):
@@ -28,7 +32,6 @@ class utest(Task.Task):
 			fu=getattr(self.generator.bld,'all_test_paths')
 		except AttributeError:
 			fu=os.environ.copy()
-			self.generator.bld.all_test_paths=fu
 			lst=[]
 			for g in self.generator.bld.groups:
 				for tg in g:
@@ -43,7 +46,11 @@ class utest(Task.Task):
 				add_path(fu,lst,'LD_LIBRARY_PATH')
 			else:
 				add_path(fu,lst,'LD_LIBRARY_PATH')
+			self.generator.bld.all_test_paths=fu
 		cwd=getattr(self.generator,'ut_cwd','')or self.inputs[0].parent.abspath()
+		testcmd=getattr(Options.options,'testcmd',False)
+		if testcmd:
+			self.ut_exec=(testcmd%self.ut_exec[0]).split(' ')
 		proc=Utils.subprocess.Popen(self.ut_exec,cwd=cwd,env=fu,stderr=Utils.subprocess.PIPE,stdout=Utils.subprocess.PIPE)
 		(stdout,stderr)=proc.communicate()
 		tup=(filename,proc.returncode,stdout,stderr)
@@ -72,8 +79,17 @@ def summary(bld):
 		for(f,code,out,err)in lst:
 			if code:
 				Logs.pprint('CYAN','    %s'%f)
+def set_exit_code(bld):
+	lst=getattr(bld,'utest_results',[])
+	for(f,code,out,err)in lst:
+		if code:
+			msg=[]
+			if out:
+				msg.append('stdout:%s%s'%(os.linesep,out.decode('utf-8')))
+			if err:
+				msg.append('stderr:%s%s'%(os.linesep,err.decode('utf-8')))
+			bld.fatal(os.linesep.join(msg))
 def options(opt):
+	opt.add_option('--notests',action='store_true',default=False,help='Exec no unit tests',dest='no_tests')
 	opt.add_option('--alltests',action='store_true',default=False,help='Exec all unit tests',dest='all_tests')
-
-feature('test')(make_test)
-after_method('apply_link')(make_test)
+	opt.add_option('--testcmd',action='store',default=False,help='Run the unit tests using the test-cmd string'' example "--test-cmd="valgrind --error-exitcode=1'' %s" to run under valgrind',dest='testcmd')

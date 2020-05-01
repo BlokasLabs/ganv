@@ -3,8 +3,7 @@
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
 import os,sys
-from waflib import Utils,Options,Errors
-from waflib.Logs import debug,warn,info,error
+from waflib import Utils,Options,Errors,Logs
 from waflib.TaskGen import extension,before_method,after_method,feature
 from waflib.Configure import conf
 FRAG='''
@@ -17,7 +16,7 @@ extern "C" {
 #ifdef __cplusplus
 }
 #endif
-int main()
+int main(int argc, char **argv)
 {
    Py_Initialize();
    Py_Finalize();
@@ -29,11 +28,12 @@ import sys, py_compile
 py_compile.compile(sys.argv[1], sys.argv[2], sys.argv[3])
 '''
 DISTUTILS_IMP=['from distutils.sysconfig import get_config_var, get_python_lib']
+@extension('.py')
 def process_py(self,node):
 	try:
 		if not self.bld.is_install:
 			return
-	except:
+	except AttributeError:
 		return
 	try:
 		if not self.install_path:
@@ -51,7 +51,7 @@ def install_pyfile(self,node,install_from=None):
 	tsk=self.bld.install_as(self.install_path+'/'+node.path_from(from_node),node,postpone=False)
 	path=tsk.get_install_path()
 	if self.bld.is_install<0:
-		info("+ removing byte compiled python files")
+		Logs.info("+ removing byte compiled python files")
 		for x in'co':
 			try:
 				os.remove(path+x)
@@ -60,8 +60,8 @@ def install_pyfile(self,node,install_from=None):
 	if self.bld.is_install>0:
 		try:
 			st1=os.stat(path)
-		except:
-			error('The python file is missing, this should not happen')
+		except OSError:
+			Logs.error('The python file is missing, this should not happen')
 		for x in['c','o']:
 			do_inst=self.env['PY'+x.upper()]
 			try:
@@ -75,30 +75,39 @@ def install_pyfile(self,node,install_from=None):
 				lst=(x=='o')and[self.env['PYFLAGS_OPT']]or[]
 				(a,b,c)=(path,path+x,tsk.get_install_path(destdir=False)+x)
 				argv=self.env['PYTHON']+lst+['-c',INST,a,b,c]
-				info('+ byte compiling %r'%(path+x))
+				Logs.info('+ byte compiling %r'%(path+x))
 				env=self.env.env or None
 				ret=Utils.subprocess.Popen(argv,env=env).wait()
 				if ret:
 					raise Errors.WafError('py%s compilation failed %r'%(x,path))
+@feature('py')
 def feature_py(self):
 	pass
+@feature('pyext')
+@before_method('propagate_uselib_vars','apply_link')
+@after_method('apply_bundle')
 def init_pyext(self):
+	self.uselib=self.to_list(getattr(self,'uselib',[]))
+	if not'PYEXT'in self.uselib:
+		self.uselib.append('PYEXT')
+	self.env['cshlib_PATTERN']=self.env['cxxshlib_PATTERN']=self.env['macbundle_PATTERN']=self.env['pyext_PATTERN']
 	try:
 		if not self.install_path:
 			return
 	except AttributeError:
 		self.install_path='${PYTHONARCHDIR}'
-	self.uselib=self.to_list(getattr(self,'uselib',[]))
-	if not'PYEXT'in self.uselib:
-		self.uselib.append('PYEXT')
-	self.env['cshlib_PATTERN']=self.env['cxxshlib_PATTERN']=self.env['macbundle_PATTERN']=self.env['pyext_PATTERN']
+@feature('pyext')
+@before_method('apply_link','apply_bundle')
 def set_bundle(self):
 	if Utils.unversioned_sys_platform()=='darwin':
 		self.mac_bundle=True
+@before_method('propagate_uselib_vars')
+@feature('pyembed')
 def init_pyembed(self):
 	self.uselib=self.to_list(getattr(self,'uselib',[]))
 	if not'PYEMBED'in self.uselib:
 		self.uselib.append('PYEMBED')
+@conf
 def get_python_variables(self,variables,imports=None):
 	if not imports:
 		try:
@@ -118,6 +127,7 @@ def get_python_variables(self,variables,imports=None):
 		out=self.cmd_and_log(self.env.PYTHON+['-c','\n'.join(program)],env=os_env)
 	except Errors.WafError:
 		self.fatal('The distutils module is unusable: install "python-devel"?')
+	self.to_log(out)
 	return_values=[]
 	for s in out.split('\n'):
 		s=s.strip()
@@ -125,21 +135,22 @@ def get_python_variables(self,variables,imports=None):
 			continue
 		if s=='None':
 			return_values.append(None)
-		elif s[0]=="'"and s[-1]=="'":
-			return_values.append(s[1:-1])
+		elif(s[0]=="'"and s[-1]=="'")or(s[0]=='"'and s[-1]=='"'):
+			return_values.append(eval(s))
 		elif s[0].isdigit():
 			return_values.append(int(s))
 		else:break
 	return return_values
+@conf
 def check_python_headers(conf):
-	if not conf.env['CC_NAME']and not conf.env['CXX_NAME']:
-		conf.fatal('load a compiler first (gcc, g++, ..)')
-	if not conf.env['PYTHON_VERSION']:
-		conf.check_python_version()
 	env=conf.env
+	if not env['CC_NAME']and not env['CXX_NAME']:
+		conf.fatal('load a compiler first (gcc, g++, ..)')
+	if not env['PYTHON_VERSION']:
+		conf.check_python_version()
 	pybin=conf.env.PYTHON
 	if not pybin:
-		conf.fatal('could not find the python executable')
+		conf.fatal('Could not find the python executable')
 	v='prefix SO LDFLAGS LIBDIR LIBPL INCLUDEPY Py_ENABLE_SHARED MACOSX_DEPLOYMENT_TARGET LDSHARED CFLAGS'.split()
 	try:
 		lst=conf.get_python_variables(["get_config_var('%s') or ''"%x for x in v])
@@ -185,7 +196,7 @@ def check_python_headers(conf):
 		env['LIBPATH_PYEXT']=env['LIBPATH_PYEMBED']
 		env['LIB_PYEXT']=env['LIB_PYEMBED']
 	num='.'.join(env['PYTHON_VERSION'].split('.')[:2])
-	conf.find_program(['python%s-config'%num,'python-config-%s'%num,'python%sm-config'%num],var='PYTHON_CONFIG',mandatory=False)
+	conf.find_program([''.join(pybin)+'-config','python%s-config'%num,'python-config-%s'%num,'python%sm-config'%num],var='PYTHON_CONFIG',mandatory=False)
 	includes=[]
 	if conf.env.PYTHON_CONFIG:
 		for incstr in conf.cmd_and_log([conf.env.PYTHON_CONFIG,'--includes']).strip().split():
@@ -214,17 +225,21 @@ def check_python_headers(conf):
 		env.append_value('CXXFLAGS_PYEXT',dist_compiler.compile_options)
 		env.append_value('LINKFLAGS_PYEXT',dist_compiler.ldflags_shared)
 	try:
-		conf.check(header_name='Python.h',define_name='HAVE_PYTHON_H',uselib='PYEMBED',fragment=FRAG,errmsg='Could not find the python development headers')
+		conf.check(header_name='Python.h',define_name='HAVE_PYTHON_H',uselib='PYEMBED',fragment=FRAG,errmsg=':-(')
 	except conf.errors.ConfigurationError:
-		conf.check_cfg(path=conf.env.PYTHON_CONFIG,package='',uselib_store='PYEMBED',args=['--cflags','--libs'])
-		conf.check(header_name='Python.h',define_name='HAVE_PYTHON_H',msg='Getting the python flags from python-config',uselib='PYEMBED',fragment=FRAG,errmsg='Could not find the python development headers elsewhere')
+		xx=conf.env.CXX_NAME and'cxx'or'c'
+		conf.check_cfg(msg='Asking python-config for the flags (pyembed)',path=conf.env.PYTHON_CONFIG,package='',uselib_store='PYEMBED',args=['--cflags','--libs','--ldflags'])
+		conf.check(header_name='Python.h',define_name='HAVE_PYTHON_H',msg='Getting pyembed flags from python-config',fragment=FRAG,errmsg='Could not build a python embedded interpreter',features='%s %sprogram pyembed'%(xx,xx))
+		conf.check_cfg(msg='Asking python-config for the flags (pyext)',path=conf.env.PYTHON_CONFIG,package='',uselib_store='PYEXT',args=['--cflags','--libs','--ldflags'])
+		conf.check(header_name='Python.h',define_name='HAVE_PYTHON_H',msg='Getting pyext flags from python-config',features='%s %sshlib pyext'%(xx,xx),fragment=FRAG,errmsg='Could not build python extensions')
+@conf
 def check_python_version(conf,minver=None):
 	assert minver is None or isinstance(minver,tuple)
 	pybin=conf.env['PYTHON']
 	if not pybin:
 		conf.fatal('could not find the python executable')
 	cmd=pybin+['-c','import sys\nfor x in sys.version_info: print(str(x))']
-	debug('python: Running python command %r'%cmd)
+	Logs.debug('python: Running python command %r'%cmd)
 	lines=conf.cmd_and_log(cmd).split()
 	assert len(lines)==5,"found %i lines, expected 5: %r"%(len(lines),lines)
 	pyver_tuple=(int(lines[0]),int(lines[1]),int(lines[2]),lines[3],int(lines[4]))
@@ -272,6 +287,7 @@ if version is not None:
 else:
     print('unknown version')
 '''
+@conf
 def check_python_module(conf,module_name,condition=''):
 	msg='Python module %s'%module_name
 	if condition:
@@ -306,10 +322,10 @@ def configure(conf):
 	try:
 		conf.find_program('python',var='PYTHON')
 	except conf.errors.ConfigurationError:
-		warn("could not find a python executable, setting to sys.executable '%s'"%sys.executable)
+		Logs.warn("could not find a python executable, setting to sys.executable '%s'"%sys.executable)
 		conf.env.PYTHON=sys.executable
 	if conf.env.PYTHON!=sys.executable:
-		warn("python executable '%s' different from sys.executable '%s'"%(conf.env.PYTHON,sys.executable))
+		Logs.warn("python executable %r differs from system %r"%(conf.env.PYTHON,sys.executable))
 	conf.env.PYTHON=conf.cmd_to_list(conf.env.PYTHON)
 	v=conf.env
 	v['PYCMD']='"import sys, py_compile;py_compile.compile(sys.argv[1], sys.argv[2])"'
@@ -320,17 +336,3 @@ def configure(conf):
 def options(opt):
 	opt.add_option('--nopyc',action='store_false',default=1,help='Do not install bytecode compiled .pyc files (configuration) [Default:install]',dest='pyc')
 	opt.add_option('--nopyo',action='store_false',default=1,help='Do not install optimised compiled .pyo files (configuration) [Default:install]',dest='pyo')
-
-extension('.py')(process_py)
-feature('py')(feature_py)
-feature('pyext')(init_pyext)
-before_method('propagate_uselib_vars','apply_link')(init_pyext)
-after_method('apply_bundle')(init_pyext)
-feature('pyext')(set_bundle)
-before_method('apply_link','apply_bundle')(set_bundle)
-before_method('propagate_uselib_vars')(init_pyembed)
-feature('pyembed')(init_pyembed)
-conf(get_python_variables)
-conf(check_python_headers)
-conf(check_python_version)
-conf(check_python_module)

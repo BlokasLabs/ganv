@@ -2,16 +2,18 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
+import glob
 import os
 import subprocess
 import sys
-import glob
 from waflib import Configure,Context,Logs,Node,Options,Task,Utils
 from waflib.TaskGen import feature,before,after
 global g_is_child
 g_is_child=False
 global g_step
 g_step=0
+@feature('c','cxx')
+@after('apply_incpaths')
 def include_config_h(self):
 	self.env.append_value('INCPATHS',self.bld.bldnode.abspath())
 def set_options(opt,debug_by_default=False):
@@ -32,19 +34,17 @@ def set_options(opt,debug_by_default=False):
 	dirs_options.add_option('--mandir',type='string',help="Manual pages [Default: DATADIR/man]")
 	dirs_options.add_option('--docdir',type='string',help="HTML documentation [Default: DATADIR/doc]")
 	if debug_by_default:
-		opt.add_option('--optimize',action='store_false',default=True,dest='debug',help="Build optimized binaries [Default: False]")
+		opt.add_option('--optimize',action='store_false',default=True,dest='debug',help="Build optimized binaries")
 	else:
-		opt.add_option('--debug',action='store_true',default=False,dest='debug',help="Build debuggable binaries [Default: False]")
-	opt.add_option('--grind',action='store_true',default=False,dest='grind',help="Run tests in valgrind [Default: False]")
-	opt.add_option('--strict',action='store_true',default=False,dest='strict',help="Use strict compiler flags and show all warnings [Default: False]")
-	opt.add_option('--docs',action='store_true',default=False,dest='docs',help="Build documentation - requires doxygen [Default: False]")
-	opt.add_option('--lv2-user',action='store_true',default=False,dest='lv2_user',help="Install LV2 bundles to user-local location [Default: False]")
-	if sys.platform=="darwin":
-		opt.add_option('--lv2dir',type='string',help="LV2 bundles [Default: /Library/Audio/Plug-Ins/LV2]")
-	elif sys.platform=="win32":
-		opt.add_option('--lv2dir',type='string',help="LV2 bundles [Default: C:\Program Files\LV2]")
-	else:
-		opt.add_option('--lv2dir',type='string',help="LV2 bundles [Default: LIBDIR/lv2]")
+		opt.add_option('--debug',action='store_true',default=False,dest='debug',help="Build debuggable binaries")
+		opt.add_option('--pardebug',action='store_true',default=False,dest='pardebug',help="Build parallel-installable debuggable libraries with D suffix")
+	opt.add_option('--grind',action='store_true',default=False,dest='grind',help="Run tests in valgrind")
+	opt.add_option('--strict',action='store_true',default=False,dest='strict',help="Use strict compiler flags and show all warnings")
+	opt.add_option('--ultra-strict',action='store_true',default=False,dest='ultra_strict',help="Use even stricter compiler flags (likely to trigger many warnings in library headers)")
+	opt.add_option('--docs',action='store_true',default=False,dest='docs',help="Build documentation - requires doxygen")
+	opt.add_option('--lv2-user',action='store_true',default=False,dest='lv2_user',help="Install LV2 bundles to user location")
+	opt.add_option('--lv2-system',action='store_true',default=False,dest='lv2_system',help="Install LV2 bundles to system location")
+	dirs_options.add_option('--lv2dir',type='string',help="LV2 bundles [Default: LIBDIR/lv2]")
 	g_step=1
 def check_header(conf,lang,name,define='',mandatory=True):
 	includes=''
@@ -82,7 +82,20 @@ def check_pkg(conf,name,**args):
 	if not check and mandatory and conf.env[var_name]==CheckType.OPTIONAL:
 		check=True;
 	if check:
-		conf.check_cfg(package=name,args="--cflags --libs",**args)
+		found=None
+		pkg_var_name='PKG_'+name.replace('-','_')
+		pkg_name=name
+		if conf.env.PARDEBUG:
+			args['mandatory']=False
+			found=conf.check_cfg(package=pkg_name+'D',args="--cflags --libs",**args)
+			if found:
+				pkg_name+='D'
+		if mandatory:
+			args['mandatory']=True
+		if not found:
+			found=conf.check_cfg(package=pkg_name,args="--cflags --libs",**args)
+		if found:
+			conf.env[pkg_var_name]=pkg_name
 		if'atleast_version'in args:
 			conf.env['VERSION_'+name]=args['atleast_version']
 	if mandatory:
@@ -91,26 +104,24 @@ def check_pkg(conf,name,**args):
 		conf.env[var_name]=CheckType.OPTIONAL
 def normpath(path):
 	if sys.platform=='win32':
-		return os.path.normpath(path).replace('\\','\\\\')
+		return os.path.normpath(path).replace('\\','/')
 	else:
 		return os.path.normpath(path)
 def configure(conf):
 	global g_step
 	if g_step>1:
 		return
-	def append_cxx_flags(vals):
-		conf.env.append_value('CFLAGS',vals.split())
-		conf.env.append_value('CXXFLAGS',vals.split())
+	def append_cxx_flags(flags):
+		conf.env.append_value('CFLAGS',flags)
+		conf.env.append_value('CXXFLAGS',flags)
 	print('')
 	display_header('Global Configuration')
 	if Options.options.docs:
 		conf.load('doxygen')
 	conf.env['DOCS']=Options.options.docs
-	conf.env['DEBUG']=Options.options.debug
-	conf.env['STRICT']=Options.options.strict
-	conf.env['PREFIX']=os.path.normpath(os.path.abspath(os.path.expanduser(conf.env['PREFIX'])))
-	if sys.platform=='win32':
-		conf.env['PREFIX']=conf.env['PREFIX'].replace('\\','\\\\')
+	conf.env['DEBUG']=Options.options.debug or Options.options.pardebug
+	conf.env['PARDEBUG']=Options.options.pardebug
+	conf.env['PREFIX']=normpath(os.path.abspath(os.path.expanduser(conf.env['PREFIX'])))
 	def config_dir(var,opt,default):
 		if opt:
 			conf.env[var]=normpath(opt)
@@ -127,21 +138,23 @@ def configure(conf):
 	config_dir('DOCDIR',opts.docdir,os.path.join(conf.env['DATADIR'],'doc'))
 	if Options.options.lv2dir:
 		conf.env['LV2DIR']=Options.options.lv2dir
-	else:
-		if Options.options.lv2_user:
-			if sys.platform=="darwin":
-				conf.env['LV2DIR']=os.path.join(os.getenv('HOME'),'Library/Audio/Plug-Ins/LV2')
-			elif sys.platform=="win32":
-				conf.env['LV2DIR']=os.path.join(os.getenv('APPDATA'),'LV2')
-			else:
-				conf.env['LV2DIR']=os.path.join(os.getenv('HOME'),'.lv2')
+	elif Options.options.lv2_user:
+		if sys.platform=="darwin":
+			conf.env['LV2DIR']=os.path.join(os.getenv('HOME'),'Library/Audio/Plug-Ins/LV2')
+		elif sys.platform=="win32":
+			conf.env['LV2DIR']=os.path.join(os.getenv('APPDATA'),'LV2')
 		else:
-			if sys.platform=="darwin":
-				conf.env['LV2DIR']='/Library/Audio/Plug-Ins/LV2'
-			elif sys.platform=="win32":
-				conf.env['LV2DIR']=os.path.join(os.getenv('COMMONPROGRAMFILES'),'LV2')
-			else:
-				conf.env['LV2DIR']=os.path.join(conf.env['LIBDIR'],'lv2')
+			conf.env['LV2DIR']=os.path.join(os.getenv('HOME'),'.lv2')
+	elif Options.options.lv2_system:
+		if sys.platform=="darwin":
+			conf.env['LV2DIR']='/Library/Audio/Plug-Ins/LV2'
+		elif sys.platform=="win32":
+			conf.env['LV2DIR']=os.path.join(os.getenv('COMMONPROGRAMFILES'),'LV2')
+		else:
+			conf.env['LV2DIR']=os.path.join(conf.env['LIBDIR'],'lv2')
+	else:
+		conf.env['LV2DIR']=os.path.join(conf.env['LIBDIR'],'lv2')
+	conf.env['LV2DIR']=normpath(conf.env['LV2DIR'])
 	if Options.options.docs:
 		doxygen=conf.find_program('doxygen')
 		if not doxygen:
@@ -150,24 +163,45 @@ def configure(conf):
 		if not dot:
 			conf.fatal("Graphviz (dot) is required to build with --docs")
 	if Options.options.debug:
-		conf.env['CFLAGS']=['-O0','-g']
-		conf.env['CXXFLAGS']=['-O0','-g']
+		if conf.env['MSVC_COMPILER']:
+			conf.env['CFLAGS']=['/Od','/Zi','/MTd']
+			conf.env['CXXFLAGS']=['/Od','/Zi','/MTd']
+			conf.env['LINKFLAGS']=['/DEBUG']
+		else:
+			conf.env['CFLAGS']=['-O0','-g']
+			conf.env['CXXFLAGS']=['-O0','-g']
 	else:
-		append_cxx_flags('-DNDEBUG')
+		if conf.env['MSVC_COMPILER']:
+			conf.env['CFLAGS']=['/MD']
+			conf.env['CXXFLAGS']=['/MD']
+		append_cxx_flags(['-DNDEBUG'])
+	if Options.options.ultra_strict:
+		Options.options.strict=True
+		conf.env.append_value('CFLAGS',['-Wredundant-decls','-Wstrict-prototypes','-Wmissing-prototypes'])
 	if Options.options.strict:
-		conf.env.append_value('CFLAGS',['-std=c99','-pedantic'])
-		conf.env.append_value('CXXFLAGS',['-ansi','-Woverloaded-virtual','-Wnon-virtual-dtor'])
-		append_cxx_flags('-Wall -Wextra -Wno-unused-parameter')
+		conf.env.append_value('CFLAGS',['-pedantic','-Wshadow'])
+		conf.env.append_value('CXXFLAGS',['-ansi','-Wnon-virtual-dtor','-Woverloaded-virtual'])
+		append_cxx_flags(['-Wall','-Wcast-align','-Wextra','-Wmissing-declarations','-Wno-unused-parameter','-Wstrict-overflow','-Wundef','-Wwrite-strings','-fstrict-overflow'])
+		if not conf.check_cc(fragment='''
+#ifndef __clang__
+#error
+#endif
+int main() { return 0; }''',features='c',mandatory=False,execute=False,msg='Checking for clang'):
+			append_cxx_flags(['-Wlogical-op','-Wsuggest-attribute=noreturn','-Wunsafe-loop-optimizations'])
 	if not conf.env['MSVC_COMPILER']:
-		append_cxx_flags('-fshow-column')
+		append_cxx_flags(['-fshow-column'])
 	conf.env.prepend_value('CFLAGS','-I'+os.path.abspath('.'))
 	conf.env.prepend_value('CXXFLAGS','-I'+os.path.abspath('.'))
 	display_msg(conf,"Install prefix",conf.env['PREFIX'])
 	display_msg(conf,"Debuggable build",str(conf.env['DEBUG']))
-	display_msg(conf,"Strict compiler flags",str(conf.env['STRICT']))
 	display_msg(conf,"Build documentation",str(conf.env['DOCS']))
 	print('')
 	g_step=2
+def set_c99_mode(conf):
+	if conf.env.MSVC_COMPILER:
+		conf.env.append_unique('CFLAGS',['-TP'])
+	else:
+		conf.env.append_unique('CFLAGS',['-std=c99'])
 def set_local_lib(conf,name,has_objects):
 	var_name='HAVE_'+nameify(name.upper())
 	define(conf,var_name,1)
@@ -200,6 +234,27 @@ def use_lib(bld,obj,libs):
 					bld.env.prepend_value(f,inc_flag)
 		else:
 			append_property(obj,'uselib',' '+l)
+@feature('c','cxx')
+@before('apply_link')
+def version_lib(self):
+	if sys.platform=='win32':
+		self.vnum=None
+	if self.env['PARDEBUG']:
+		applicable=['cshlib','cxxshlib','cstlib','cxxstlib']
+		if[x for x in applicable if x in self.features]:
+			self.target=self.target+'D'
+def set_lib_env(conf,name,version):
+	'Set up environment for local library as if found via pkg-config.'
+	NAME=name.upper()
+	major_ver=version.split('.')[0]
+	pkg_var_name='PKG_'+name.replace('-','_')
+	lib_name='%s-%s'%(name,major_ver)
+	if conf.env.PARDEBUG:
+		lib_name+='D'
+	conf.env[pkg_var_name]=lib_name
+	conf.env['INCLUDES_'+NAME]=['${INCLUDEDIR}/%s-%s'%(name,major_ver)]
+	conf.env['LIBPATH_'+NAME]=[conf.env.LIBDIR]
+	conf.env['LIB_'+NAME]=[lib_name]
 def display_header(title):
 	Logs.pprint('BOLD',title)
 def display_msg(conf,msg,status=None,color=None):
@@ -235,6 +290,8 @@ def build_pc(bld,name,version,version_suffix,libs,subst_dict={}):
 	target=name.lower()
 	if version_suffix!='':
 		target+='-'+version_suffix
+	if bld.env['PARDEBUG']:
+		target+='D'
 	target+='.pc'
 	libdir=bld.env['LIBDIR']
 	if libdir.startswith(pkg_prefix):
@@ -254,7 +311,36 @@ def build_pc(bld,name,version,version_suffix,libs,subst_dict={}):
 			lib_cflags=' '
 		subst_dict[i+'_CFLAGS']=lib_cflags
 	obj.__dict__.update(subst_dict)
-def build_dox(bld,name,version,srcdir,blddir):
+def build_dir(name,subdir):
+	if is_child():
+		return os.path.join('build',name,subdir)
+	else:
+		return os.path.join('build',subdir)
+def make_simple_dox(name):
+	name=name.lower()
+	NAME=name.upper()
+	try:
+		top=os.getcwd()
+		os.chdir(build_dir(name,'doc/html'))
+		page='group__%s.html'%name
+		if not os.path.exists(page):
+			return
+		for i in[['%s_API '%NAME,''],['%s_DEPRECATED '%NAME,''],['group__%s.html'%name,''],['&#160;',''],['<script.*><\/script>',''],['<hr\/><a name="details" id="details"><\/a><h2>.*<\/h2>',''],['<link href=\"tabs.css\" rel=\"stylesheet\" type=\"text\/css\"\/>',''],['<img class=\"footer\" src=\"doxygen.png\" alt=\"doxygen\"\/>','Doxygen']]:
+			os.system("sed -i 's/%s/%s/g' %s"%(i[0],i[1],page))
+		os.rename('group__%s.html'%name,'index.html')
+		for i in(glob.glob('*.png')+glob.glob('*.html')+glob.glob('*.js')+glob.glob('*.css')):
+			if i!='index.html'and i!='style.css':
+				os.remove(i)
+		os.chdir(top)
+		os.chdir(build_dir(name,'doc/man/man3'))
+		for i in glob.glob('*.3'):
+			os.system("sed -i 's/%s_API //' %s"%(NAME,i))
+		for i in glob.glob('_*'):
+			os.remove(i)
+		os.chdir(top)
+	except Exception ,e:
+		Logs.error("Failed to fix up %s documentation: %s"%(name,e))
+def build_dox(bld,name,version,srcdir,blddir,outdir=''):
 	if not bld.env['DOCS']:
 		return
 	if is_child():
@@ -269,9 +355,10 @@ def build_dox(bld,name,version,srcdir,blddir):
 	subst_tg.post()
 	docs=bld(features='doxygen',doxyfile='doc/reference.doxygen')
 	docs.post()
-	bld.install_files('${DOCDIR}/%s/html'%name.lower(),bld.path.get_bld().ant_glob('doc/html/*'))
-	bld.install_files('${MANDIR}/man1',bld.path.get_bld().ant_glob('doc/man/man1/*'))
-	bld.install_files('${MANDIR}/man3',bld.path.get_bld().ant_glob('doc/man/man3/*'))
+	major=int(version[0:version.find('.')])
+	bld.install_files(os.path.join('${DOCDIR}','%s-%d'%(name.lower(),major),outdir,'html'),bld.path.get_bld().ant_glob('doc/html/*'))
+	for i in range(1,8):
+		bld.install_files('${MANDIR}/man%d'%i,bld.path.get_bld().ant_glob('doc/man/man%d/*'%i,excl='**/_*'))
 def build_version_files(header_path,source_path,domain,major,minor,micro):
 	header_path=os.path.abspath(header_path)
 	source_path=os.path.abspath(source_path)
@@ -417,14 +504,14 @@ def run_tests(ctx,appname,tests,desired_status=0,dirs=['src'],name='*'):
 	else:
 		Logs.pprint('RED','** FAIL: %d %s.%s tests failed'%(failures,appname,name))
 def run_ldconfig(ctx):
-	if(ctx.cmd=='install'and not ctx.env['RAN_LDCONFIG']and ctx.env['LIBDIR']and not os.environ.has_key('DESTDIR')):
+	if(ctx.cmd=='install'and not ctx.env['RAN_LDCONFIG']and ctx.env['LIBDIR']and not'DESTDIR'in os.environ and not Options.options.destdir):
 		try:
 			Logs.info("Waf: Running `/sbin/ldconfig %s'"%ctx.env['LIBDIR'])
 			subprocess.call(['/sbin/ldconfig',ctx.env['LIBDIR']])
 			ctx.env['RAN_LDCONFIG']=True
 		except:
 			pass
-def write_news(name,in_files,out_file):
+def write_news(name,in_files,out_file,top_entries=None,extra_entries=None):
 	import rdflib
 	import textwrap
 	from time import strftime,strptime
@@ -451,10 +538,19 @@ def write_news(name,in_files,out_file):
 		date=m.value(release,doap.created,None)
 		blamee=m.value(release,dcs.blame,None)
 		changeset=m.value(release,dcs.changeset,None)
+		dist=m.value(release,doap['file-release'],None)
 		if revision and date and blamee and changeset:
 			entry='%s (%s) stable;\n'%(name,revision)
 			for i in m.triples([changeset,dcs.item,None]):
-				entry+='\n  * '+'\n    '.join(textwrap.wrap(m.value(i[2],rdfs.label,None),width=79))
+				item=textwrap.wrap(m.value(i[2],rdfs.label,None),width=79)
+				entry+='\n  * '+'\n    '.join(item)
+				if dist and top_entries is not None:
+					if not str(dist)in top_entries:
+						top_entries[str(dist)]=[]
+					top_entries[str(dist)]+=['%s: %s'%(name,'\n    '.join(item))]
+			if extra_entries:
+				for i in extra_entries[str(dist)]:
+					entry+='\n  * '+i
 			entry+='\n\n --'
 			blamee_name=m.value(blamee,foaf.name,None)
 			blamee_mbox=m.value(blamee,foaf.mbox,None)
@@ -469,6 +565,3 @@ def write_news(name,in_files,out_file):
 		for e in sorted(entries.keys(),reverse=True):
 			news.write(entries[e])
 		news.close()
-
-feature('c','cxx')(include_config_h)
-after('apply_incpaths')(include_config_h)

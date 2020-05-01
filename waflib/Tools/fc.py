@@ -2,8 +2,6 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import sys
-if sys.hexversion < 0x020400f0: from sets import Set as set
 import re
 from waflib import Utils,Task,TaskGen,Logs
 from waflib.Tools import ccroot,fc_config,fc_scan
@@ -13,10 +11,13 @@ ccroot.USELIB_VARS['fc']=set(['FCFLAGS','DEFINES','INCLUDES'])
 ccroot.USELIB_VARS['fcprogram_test']=ccroot.USELIB_VARS['fcprogram']=set(['LIB','STLIB','LIBPATH','STLIBPATH','LINKFLAGS','RPATH','LINKDEPS'])
 ccroot.USELIB_VARS['fcshlib']=set(['LIB','STLIB','LIBPATH','STLIBPATH','LINKFLAGS','RPATH','LINKDEPS'])
 ccroot.USELIB_VARS['fcstlib']=set(['ARFLAGS','LINKDEPS'])
+@feature('fcprogram','fcshlib','fcstlib','fcprogram_test')
 def dummy(self):
 	pass
+@extension('.f','.f90','.F','.F90','.for','.FOR')
 def fc_hook(self,node):
 	return self.create_compiled_task('fc',node)
+@conf
 def modfile(conf,name):
 	return{'lower':name.lower()+'.mod','lower.MOD':name.upper()+'.MOD','UPPER.mod':name.upper()+'.mod','UPPER':name.upper()+'.MOD'}[conf.env.FC_MOD_CAPITALIZATION or'lower']
 def get_fortran_tasks(tsk):
@@ -74,10 +75,7 @@ class fc(Task.Task):
 				for t in outs[k]:
 					tmp.extend(t.outputs)
 				a.dep_nodes.extend(tmp)
-				try:
-					a.dep_nodes.sort(key=lambda x:x.abspath())
-				except:
-					a.dep_nodes.sort(lambda x,y:cmp(x.abspath(),y.abspath()))
+				a.dep_nodes.sort(key=lambda x:x.abspath())
 		for tsk in lst:
 			try:
 				delattr(tsk,'cache_sig')
@@ -88,7 +86,6 @@ class fcprogram(ccroot.link_task):
 	color='YELLOW'
 	run_str='${FC} ${LINKFLAGS} ${FCLNK_SRC_F}${SRC} ${FCLNK_TGT_F}${TGT[0].abspath()} ${RPATH_ST:RPATH} ${FCSTLIB_MARKER} ${FCSTLIBPATH_ST:STLIBPATH} ${FCSTLIB_ST:STLIB} ${FCSHLIB_MARKER} ${FCLIBPATH_ST:LIBPATH} ${FCLIB_ST:LIB}'
 	inst_to='${BINDIR}'
-	chmod=Utils.O755
 class fcshlib(fcprogram):
 	inst_to='${LIBDIR}'
 class fcprogram_test(fcprogram):
@@ -117,7 +114,3 @@ class fcprogram_test(fcprogram):
 			bld.to_log("err: %s\n"%bld.err)
 class fcstlib(ccroot.stlink_task):
 	pass
-
-feature('fcprogram','fcshlib','fcstlib','fcprogram_test')(dummy)
-extension('.f','.f90','.F','.F90','.for','.FOR')(fc_hook)
-conf(modfile)

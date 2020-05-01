@@ -2,7 +2,7 @@
 # encoding: utf-8
 # WARNING! Do not edit! http://waf.googlecode.com/git/docs/wafbook/single.html#_obtaining_the_waf_file
 
-import os,shutil,traceback,errno,sys,stat
+import os,shlex,shutil,traceback,errno,sys,stat
 from waflib import Utils,Configure,Logs,Options,ConfigSet,Context,Errors,Build,Node
 build_dir_override=None
 no_climb_commands=['configure']
@@ -45,7 +45,7 @@ def waf_entry_point(current_directory,version,wafdir):
 					else:
 						try:
 							ino2=os.stat(x)[stat.ST_INO]
-						except:
+						except OSError:
 							pass
 						else:
 							if ino==ino2:
@@ -100,6 +100,8 @@ def waf_entry_point(current_directory,version,wafdir):
 			Logs.pprint('RED',e.verbose_msg)
 		Logs.error(e.msg)
 		sys.exit(1)
+	except SystemExit:
+		raise
 	except Exception ,e:
 		traceback.print_exc(file=sys.stdout)
 		sys.exit(2)
@@ -138,6 +140,7 @@ def parse_options():
 		Logs.zones=['*']
 def run_command(cmd_name):
 	ctx=Context.create_context(cmd_name)
+	ctx.log_timer=Utils.Timer()
 	ctx.options=Options.options
 	ctx.cmd=cmd_name
 	ctx.execute()
@@ -147,11 +150,8 @@ def run_commands():
 	run_command('init')
 	while Options.commands:
 		cmd_name=Options.commands.pop(0)
-		timer=Utils.Timer()
-		run_command(cmd_name)
-		if not Options.options.progress_bar:
-			elapsed=' (%s)'%str(timer)
-			Logs.info('%r finished successfully%s'%(cmd_name,elapsed))
+		ctx=run_command(cmd_name)
+		Logs.info('%r finished successfully (%s)'%(cmd_name,str(ctx.log_timer)))
 	run_command('shutdown')
 def _can_distclean(name):
 	for k in'.o .moc .exe'.split():
@@ -165,16 +165,16 @@ def distclean_dir(dirname):
 				fname=root+os.sep+f
 				try:
 					os.unlink(fname)
-				except:
-					Logs.warn('could not remove %r'%fname)
+				except OSError:
+					Logs.warn('Could not remove %r'%fname)
 	for x in[Context.DBFILE,'config.log']:
 		try:
 			os.unlink(x)
-		except:
+		except OSError:
 			pass
 	try:
 		shutil.rmtree('c4che')
-	except:
+	except OSError:
 		pass
 def distclean(ctx):
 	'''removes the build directory'''
@@ -183,8 +183,8 @@ def distclean(ctx):
 		if f==Options.lockfile:
 			try:
 				proj=ConfigSet.ConfigSet(f)
-			except:
-				Logs.warn('could not read %r'%f)
+			except IOError:
+				Logs.warn('Could not read %r'%f)
 				continue
 			if proj['out_dir']!=proj['top_dir']:
 				try:
@@ -205,6 +205,7 @@ def distclean(ctx):
 		if f.startswith('.waf')and not Options.commands:
 			shutil.rmtree(f,ignore_errors=True)
 class Dist(Context.Context):
+	'''creates an archive containing the project source code'''
 	cmd='dist'
 	fun='dist'
 	algo='tar.bz2'
@@ -217,12 +218,12 @@ class Dist(Context.Context):
 		arch_name=self.get_arch_name()
 		try:
 			self.base_path
-		except:
+		except AttributeError:
 			self.base_path=self.path
 		node=self.base_path.make_node(arch_name)
 		try:
 			node.delete()
-		except:
+		except Exception:
 			pass
 		files=self.get_files()
 		if self.algo.startswith('tar.'):
@@ -245,7 +246,7 @@ class Dist(Context.Context):
 			from sha import sha
 		try:
 			digest=" (sha=%r)"%sha(node.read()).hexdigest()
-		except:
+		except Exception:
 			digest=''
 		Logs.info('New archive created: %s%s'%(self.arch_name,digest))
 	def get_tar_path(self,node):
@@ -267,18 +268,18 @@ class Dist(Context.Context):
 	def get_tar_prefix(self):
 		try:
 			return self.tar_prefix
-		except:
+		except AttributeError:
 			return self.get_base_name()
 	def get_arch_name(self):
 		try:
 			self.arch_name
-		except:
+		except AttributeError:
 			self.arch_name=self.get_base_name()+'.'+self.ext_algo.get(self.algo,self.algo)
 		return self.arch_name
 	def get_base_name(self):
 		try:
 			self.base_name
-		except:
+		except AttributeError:
 			appname=getattr(Context.g_module,Context.APPNAME,'noname')
 			version=getattr(Context.g_module,Context.VERSION,'1.0')
 			self.base_name=appname+'-'+version
@@ -286,8 +287,8 @@ class Dist(Context.Context):
 	def get_excl(self):
 		try:
 			return self.excl
-		except:
-			self.excl=Node.exclude_regs+' **/waf-1.6.* **/.waf-1.6* **/waf3-1.6.* **/.waf3-1.6* **/*~ **/*.rej **/*.orig **/*.pyc **/*.pyo **/*.bak **/*.swp **/.lock-w*'
+		except AttributeError:
+			self.excl=Node.exclude_regs+' **/waf-1.7.* **/.waf-1.7* **/waf3-1.7.* **/.waf3-1.7* **/*~ **/*.rej **/*.orig **/*.pyc **/*.pyo **/*.bak **/*.swp **/.lock-w*'
 			nd=self.root.find_node(Context.out_dir)
 			if nd:
 				self.excl+=' '+nd.path_from(self.base_path)
@@ -295,7 +296,7 @@ class Dist(Context.Context):
 	def get_files(self):
 		try:
 			files=self.files
-		except:
+		except AttributeError:
 			files=self.base_path.ant_glob('**/*',excl=self.get_excl())
 		return files
 def dist(ctx):
@@ -318,8 +319,13 @@ class DistCheck(Dist):
 		finally:
 			if t:
 				t.close()
+		cfg=[]
+		if Options.options.distcheck_args:
+			cfg=shlex.split(Options.options.distcheck_args)
+		else:
+			cfg=[x for x in sys.argv if x.startswith('-')]
 		instdir=tempfile.mkdtemp('.inst',self.get_base_name())
-		ret=Utils.subprocess.Popen([sys.argv[0],'configure','install','uninstall','--destdir='+instdir],cwd=self.get_base_name()).wait()
+		ret=Utils.subprocess.Popen([sys.argv[0],'configure','install','uninstall','--destdir='+instdir]+cfg,cwd=self.get_base_name()).wait()
 		if ret:
 			raise Errors.WafError('distcheck failed with code %i'%ret)
 		if os.path.exists(instdir):

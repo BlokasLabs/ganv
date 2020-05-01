@@ -5,6 +5,7 @@
 import os,sys
 from waflib.Tools import ccroot,ar,gxx
 from waflib.Configure import conf
+@conf
 def find_icpc(conf):
 	if sys.platform=='cygwin':
 		conf.fatal('The Intel compiler does not work on Cygwin')
@@ -26,5 +27,3 @@ def configure(conf):
 	conf.cxx_load_tools()
 	conf.cxx_add_flags()
 	conf.link_add_flags()
-
-conf(find_icpc)

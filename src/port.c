@@ -64,13 +64,11 @@ ganv_port_destroy(GtkObject* object)
 	GanvCanvas* canvas = GANV_CANVAS(item->canvas);
 	if (canvas) {
 		if (port->impl->is_input) {
-			ganv_canvas_for_each_edge_to(canvas,
-			                             &port->box.node,
-			                             ganv_edge_remove);
+			ganv_canvas_for_each_edge_to(
+				canvas, &port->box.node, (GanvEdgeFunc)ganv_edge_remove, NULL);
 		} else {
-			ganv_canvas_for_each_edge_from(canvas,
-			                               &port->box.node,
-			                               ganv_edge_remove);
+			ganv_canvas_for_each_edge_from(
+				canvas, &port->box.node, (GanvEdgeFunc)ganv_edge_remove, NULL);
 		}
 		item->canvas = NULL;
 	}
@@ -126,6 +124,7 @@ ganv_port_draw(GanvItem* item,
 {
 	GanvPort* port = GANV_PORT(item);
 
+	// Draw Box
 	GanvItemClass* item_class = GANV_ITEM_CLASS(parent_class);
 	item_class->draw(item, cr, cx, cy, width, height);
 
@@ -263,7 +262,7 @@ ganv_port_set_height(GanvBox* box,
 }
 
 static gboolean
-event(GanvItem* item, GdkEvent* event)
+ganv_port_event(GanvItem* item, GdkEvent* event)
 {
 	GanvCanvas* canvas = GANV_CANVAS(item->canvas);
 
@@ -271,17 +270,17 @@ event(GanvItem* item, GdkEvent* event)
 }
 
 static void
-ganv_port_class_init(GanvPortClass* class)
+ganv_port_class_init(GanvPortClass* klass)
 {
-	GObjectClass*   gobject_class = (GObjectClass*)class;
-	GtkObjectClass* object_class  = (GtkObjectClass*)class;
-	GanvItemClass*  item_class    = (GanvItemClass*)class;
-	GanvNodeClass*  node_class    = (GanvNodeClass*)class;
-	GanvBoxClass*   box_class     = (GanvBoxClass*)class;
+	GObjectClass*   gobject_class = (GObjectClass*)klass;
+	GtkObjectClass* object_class  = (GtkObjectClass*)klass;
+	GanvItemClass*  item_class    = (GanvItemClass*)klass;
+	GanvNodeClass*  node_class    = (GanvNodeClass*)klass;
+	GanvBoxClass*   box_class     = (GanvBoxClass*)klass;
 
-	parent_class = GANV_BOX_CLASS(g_type_class_peek_parent(class));
+	parent_class = GANV_BOX_CLASS(g_type_class_peek_parent(klass));
 
-	g_type_class_add_private(class, sizeof(GanvPortImpl));
+	g_type_class_add_private(klass, sizeof(GanvPortImpl));
 
 	gobject_class->set_property = ganv_port_set_property;
 	gobject_class->get_property = ganv_port_get_property;
@@ -296,7 +295,7 @@ ganv_port_class_init(GanvPortClass* class)
 
 	port_signals[PORT_VALUE_CHANGED]
 	    = g_signal_new("value-changed",
-	                   G_TYPE_FROM_CLASS(class),
+	                   G_TYPE_FROM_CLASS(klass),
 	                   G_SIGNAL_RUN_LAST,
 	                   0,
 	                   NULL, NULL,
@@ -306,7 +305,7 @@ ganv_port_class_init(GanvPortClass* class)
 
 	object_class->destroy = ganv_port_destroy;
 
-	item_class->event = event;
+	item_class->event = ganv_port_event;
 	item_class->draw  = ganv_port_draw;
 
 	node_class->tail_vector = ganv_port_tail_vector;
@@ -433,7 +432,7 @@ ganv_port_set_control_value(GanvPort* port,
 	}
 
 	if (impl->control->is_toggle) {
-		if (value != 0.0) {
+		if (value != 0.0f) {
 			value = impl->control->max;
 		} else {
 			value = impl->control->min;
@@ -448,7 +447,7 @@ ganv_port_set_control_value(GanvPort* port,
 	}
 
 	if (impl->control->max == impl->control->min) {
-		impl->control->max = impl->control->min + 1.0;
+		impl->control->max = impl->control->min + 1.0f;
 	}
 
 	const int inf = isinf(value);

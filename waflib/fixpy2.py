@@ -21,12 +21,16 @@ def modif(dir,name,fun):
 		return
 	filename=os.path.join(dir,name)
 	f=open(filename,'r')
-	txt=f.read()
-	f.close()
+	try:
+		txt=f.read()
+	finally:
+		f.close()
 	txt=fun(txt)
 	f=open(filename,'w')
-	f.write(txt)
-	f.close()
+	try:
+		f.write(txt)
+	finally:
+		f.close()
 def subst(*k):
 	def do_subst(fun):
 		global all_modifs
@@ -37,14 +41,13 @@ def subst(*k):
 				all_modifs[x]=[fun]
 		return fun
 	return do_subst
+@subst('*')
 def r1(code):
 	code=code.replace(',e:',',e:')
 	code=code.replace("",'')
 	code=code.replace('','')
 	return code
+@subst('Runner.py')
 def r4(code):
 	code=code.replace('next(self.biter)','self.biter.next()')
 	return code
-
-subst('*')(r1)
-subst('Runner.py')(r4)

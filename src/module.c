@@ -296,7 +296,8 @@ resize_right(GanvModule* module)
 			last_was_input = TRUE;
 
 			ganv_canvas_for_each_edge_to(
-				canvas, pnode, ganv_edge_update_location);
+				canvas, pnode,
+				(GanvEdgeFunc)ganv_edge_update_location, NULL);
 		} else {
 			if (!m.horiz || !last_was_input) {
 				y = header_height + 2.0 + (i * (h + 2.0));
@@ -307,7 +308,8 @@ resize_right(GanvModule* module)
 			last_was_input = FALSE;
 
 			ganv_canvas_for_each_edge_from(
-				canvas, pnode, ganv_edge_update_location);
+				canvas, pnode,
+				(GanvEdgeFunc)ganv_edge_update_location, NULL);
 		}
 	}
 
@@ -365,13 +367,15 @@ resize_down(GanvModule* module)
 		if (p->impl->is_input) {
 			in_x = PAD + (in_count++ * (port_breadth + PAD));
 			ganv_node_move_to(pnode, in_x, 0);
-			ganv_canvas_for_each_edge_to(canvas, pnode,
-			                             ganv_edge_update_location);
+			ganv_canvas_for_each_edge_to(
+				canvas, pnode,
+				(GanvEdgeFunc)ganv_edge_update_location, NULL);
 		} else {
 			out_x = PAD + (out_count++ * (port_breadth + PAD));
 			ganv_node_move_to(pnode, out_x, height - ganv_box_get_height(pbox));
-			ganv_canvas_for_each_edge_from(canvas, pnode,
-			                               ganv_edge_update_location);
+			ganv_canvas_for_each_edge_from(
+				canvas, pnode,
+				(GanvEdgeFunc)ganv_edge_update_location, NULL);
 		}
 	}
 
@@ -659,16 +663,16 @@ ganv_module_point(GanvItem* item,
 }
 
 static void
-ganv_module_class_init(GanvModuleClass* class)
+ganv_module_class_init(GanvModuleClass* klass)
 {
-	GObjectClass*   gobject_class = (GObjectClass*)class;
-	GtkObjectClass* object_class  = (GtkObjectClass*)class;
-	GanvItemClass*  item_class    = (GanvItemClass*)class;
-	GanvNodeClass*  node_class    = (GanvNodeClass*)class;
+	GObjectClass*   gobject_class = (GObjectClass*)klass;
+	GtkObjectClass* object_class  = (GtkObjectClass*)klass;
+	GanvItemClass*  item_class    = (GanvItemClass*)klass;
+	GanvNodeClass*  node_class    = (GanvNodeClass*)klass;
 
-	parent_class = GANV_BOX_CLASS(g_type_class_peek_parent(class));
+	parent_class = GANV_BOX_CLASS(g_type_class_peek_parent(klass));
 
-	g_type_class_add_private(class, sizeof(GanvModuleImpl));
+	g_type_class_add_private(klass, sizeof(GanvModuleImpl));
 
 	gobject_class->set_property = ganv_module_set_property;
 	gobject_class->get_property = ganv_module_get_property;
@@ -712,7 +716,7 @@ GanvPort*
 ganv_module_get_port(GanvModule* module,
                      guint       index)
 {
-	return g_ptr_array_index(module->impl->ports, index);
+	return (GanvPort*)g_ptr_array_index(module->impl->ports, index);
 }
 
 double
@@ -724,8 +728,7 @@ ganv_module_get_empty_port_breadth(const GanvModule* module)
 double
 ganv_module_get_empty_port_depth(const GanvModule* module)
 {
-	GanvCanvas* canvas = GANV_CANVAS(
-		GANV_ITEM(module)->canvas);
+	GanvCanvas* canvas = GANV_CANVAS(GANV_ITEM(module)->canvas);
 
 	return ganv_canvas_get_font_size(canvas);
 }
@@ -794,7 +797,6 @@ ganv_module_embed(GanvModule* module,
 	on_embed_size_request(widget, &r, module);
 
 	ganv_item_show(impl->embed_item);
-	ganv_item_raise_to_top(impl->embed_item);
 
 	g_signal_connect(widget, "size-request",
 	                 G_CALLBACK(on_embed_size_request), module);

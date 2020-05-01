@@ -8,6 +8,7 @@ from waflib.TaskGen import feature,after_method,before_method
 from waflib import Build,Utils
 FC_FRAGMENT='        program main\n        end     program main\n'
 FC_FRAGMENT2='        PROGRAM MAIN\n        END\n'
+@conf
 def fc_flags(conf):
 	v=conf.env
 	v['FC_SRC_F']=[]
@@ -28,8 +29,14 @@ def fc_flags(conf):
 	v['FCSTLIB_MARKER']='-Wl,-Bstatic'
 	v['FCSHLIB_MARKER']='-Wl,-Bdynamic'
 	v['SONAME_ST']='-Wl,-h,%s'
+@conf
+def fc_add_flags(conf):
+	conf.add_os_flags('FCFLAGS')
+	conf.add_os_flags('LDFLAGS','LINKFLAGS')
+@conf
 def check_fortran(self,*k,**kw):
 	self.check_cc(fragment=FC_FRAGMENT,compile_filename='test.f',features='fc fcprogram',msg='Compiling a simple fortran app')
+@conf
 def check_fc(self,*k,**kw):
 	kw['compiler']='fc'
 	if not'compile_mode'in kw:
@@ -41,6 +48,7 @@ def check_fc(self,*k,**kw):
 	if not'code'in kw:
 		kw['code']=FC_FRAGMENT
 	return self.check(*k,**kw)
+@conf
 def fortran_modifier_darwin(conf):
 	v=conf.env
 	v['FCFLAGS_fcshlib']=['-fPIC','-compatibility_version','1','-current_version','1']
@@ -52,6 +60,7 @@ def fortran_modifier_darwin(conf):
 	v['FCSHLIB_MARKER']=''
 	v['FCSTLIB_MARKER']=''
 	v['SONAME_ST']=''
+@conf
 def fortran_modifier_win32(conf):
 	v=conf.env
 	v['fcprogram_PATTERN']=v['fcprogram_test_PATTERN']='%s.exe'
@@ -61,12 +70,14 @@ def fortran_modifier_win32(conf):
 	v['FCFLAGS_fcshlib']=[]
 	v.append_value('FCFLAGS_fcshlib',['-DDLL_EXPORT'])
 	v.append_value('LINKFLAGS',['-Wl,--enable-auto-import'])
+@conf
 def fortran_modifier_cygwin(conf):
 	fortran_modifier_win32(conf)
 	v=conf.env
 	v['fcshlib_PATTERN']='cyg%s.dll'
 	v.append_value('LINKFLAGS_fcshlib',['-Wl,--enable-auto-image-base'])
 	v['FCFLAGS_fcshlib']=[]
+@conf
 def check_fortran_dummy_main(self,*k,**kw):
 	if not self.env.CC:
 		self.fatal('A c compiler is required for check_fortran_dummy_main')
@@ -93,6 +104,7 @@ def check_fortran_dummy_main(self,*k,**kw):
 GCC_DRIVER_LINE=re.compile('^Driving:')
 POSIX_STATIC_EXT=re.compile('\S+\.a')
 POSIX_LIB_FLAGS=re.compile('-l\S+')
+@conf
 def is_link_verbose(self,txt):
 	assert isinstance(txt,str)
 	for line in txt.splitlines():
@@ -100,6 +112,7 @@ def is_link_verbose(self,txt):
 			if POSIX_STATIC_EXT.search(line)or POSIX_LIB_FLAGS.search(line):
 				return True
 	return False
+@conf
 def check_fortran_verbose_flag(self,*k,**kw):
 	self.start_msg('fortran link verbose flag')
 	for x in['-v','--verbose','-verbose','-V']:
@@ -163,13 +176,14 @@ def _parse_flink_line(line,final_flags):
 		t=parse(t)
 	final_flags.extend(tmp_flags)
 	return final_flags
+@conf
 def check_fortran_clib(self,autoadd=True,*k,**kw):
 	if not self.env.FC_VERBOSE_FLAG:
 		self.fatal('env.FC_VERBOSE_FLAG is not set: execute check_fortran_verbose_flag?')
 	self.start_msg('Getting fortran runtime link flags')
 	try:
 		self.check_cc(fragment=FC_FRAGMENT2,compile_filename='test.f',features='fc fcprogram_test',linkflags=[self.env.FC_VERBOSE_FLAG])
-	except:
+	except Exception:
 		self.end_msg(False)
 		if kw.get('mandatory',True):
 			conf.fatal('Could not find the c library flags')
@@ -190,15 +204,14 @@ def getoutput(conf,cmd,stdin=False):
 		p=Utils.subprocess.Popen(cmd,stdin=stdin,stdout=Utils.subprocess.PIPE,stderr=Utils.subprocess.PIPE,env=env)
 		if stdin:
 			p.stdin.write('\n')
-		stdout,stderr=p.communicate()
-	except:
+		out,err=p.communicate()
+	except Exception:
 		conf.fatal('could not determine the compiler version %r'%cmd)
-	else:
-		if not isinstance(stdout,str):
-			stdout=stdout.decode(sys.stdout.encoding)
-		if not isinstance(stderr,str):
-			stderr=stderr.decode(sys.stdout.encoding)
-		return stdout,stderr
+	if not isinstance(out,str):
+		out=out.decode(sys.stdout.encoding or'iso8859-1')
+	if not isinstance(err,str):
+		err=err.decode(sys.stdout.encoding or'iso8859-1')
+	return(out,err)
 ROUTINES_CODE="""\
       subroutine foobar()
       return
@@ -216,6 +229,8 @@ int %(main_func_name)s() {
   return 0;
 }
 """
+@feature('link_main_routines_func')
+@before_method('process_source')
 def link_main_routines_tg_method(self):
 	def write_test_file(task):
 		task.outputs[0].write(task.generator.code)
@@ -231,6 +246,7 @@ def mangling_schemes():
 				yield(u,du,c)
 def mangle_name(u,du,c,name):
 	return getattr(name,c)()+u+(name.find('_')!=-1 and du or'')
+@conf
 def check_fortran_mangling(self,*k,**kw):
 	if not self.env.CC:
 		self.fatal('A c compiler is required for link_main_routines')
@@ -252,8 +268,11 @@ def check_fortran_mangling(self,*k,**kw):
 		self.end_msg(False)
 		self.fatal('mangler not found')
 	return(u,du,c)
+@feature('pyext')
+@before_method('propagate_uselib_vars','apply_link')
 def set_lib_pat(self):
 	self.env['fcshlib_PATTERN']=self.env['pyext_PATTERN']
+@conf
 def detect_openmp(self):
 	for x in['-fopenmp','-openmp','-mp','-xopenmp','-omp','-qsmp=omp']:
 		try:
@@ -264,20 +283,3 @@ def detect_openmp(self):
 			break
 	else:
 		self.fatal('Could not find OpenMP')
-
-conf(fc_flags)
-conf(check_fortran)
-conf(check_fc)
-conf(fortran_modifier_darwin)
-conf(fortran_modifier_win32)
-conf(fortran_modifier_cygwin)
-conf(check_fortran_dummy_main)
-conf(is_link_verbose)
-conf(check_fortran_verbose_flag)
-conf(check_fortran_clib)
-feature('link_main_routines_func')(link_main_routines_tg_method)
-before_method('process_source')(link_main_routines_tg_method)
-conf(check_fortran_mangling)
-feature('pyext')(set_lib_pat)
-before_method('propagate_uselib_vars','apply_link')(set_lib_pat)
-conf(detect_openmp)

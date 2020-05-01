@@ -56,6 +56,15 @@ main(int argc, char** argv)
 	GanvCanvas* canvas = ganv_canvas_new(1024, 768);
 	gtk_container_add(GTK_CONTAINER(win), GTK_WIDGET(canvas));
 
+	GanvCircle* circle = ganv_circle_new(canvas,
+	                                     "x", 400.0,
+	                                     "y", 400.0,
+	                                     "draggable", TRUE,
+	                                     "label", "state",
+	                                     "radius", 32.0,
+	                                     NULL);
+	ganv_item_show(GANV_ITEM(circle));
+
 	GanvModule* module = ganv_module_new(canvas,
 	                                     "x", 10.0,
 	                                     "y", 10.0,
@@ -84,7 +93,6 @@ main(int argc, char** argv)
 	ganv_port_set_control_is_toggle(tport, TRUE);
 
 	ganv_item_show(GANV_ITEM(module));
-	ganv_item_raise_to_top(GANV_ITEM(module));
 
 	GanvModule* module2 = ganv_module_new(canvas,
 	                                      "x", 200.0,
@@ -104,7 +112,6 @@ main(int argc, char** argv)
 	                 G_CALLBACK(on_disconnect), canvas);
 
 	ganv_item_show(GANV_ITEM(module2));
-	ganv_item_raise_to_top(GANV_ITEM(module2));
 
 	gtk_widget_show_all(GTK_WIDGET(win));
 	gtk_window_present(win);
