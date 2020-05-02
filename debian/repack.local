@@ -1,2 +1,0 @@
-SUFFIX=~dfsg0
-../../../debian/unpack_waf.sh
