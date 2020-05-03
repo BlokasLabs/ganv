@@ -1,9 +1,6 @@
 #!/usr/bin/make -f
 
-export LDFLAGS+=-Wl,--as-needed
 WAF = python3 ./waf
-
-export REPACK_SH=$(CURDIR)/debian/repack.sh
 
 %:
 	dh $@
@@ -35,6 +32,3 @@ override_dh_shlibdeps:
 
 override_dh_installchangelogs:
 	dh_installchangelogs NEWS
-
-get-orig-source:
-	uscan --force-download
