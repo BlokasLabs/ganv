@@ -18,6 +18,7 @@ Standards-Version: 4.5.0
 Homepage: https://drobilla.net/software/ganv
 Vcs-Git: https://salsa.debian.org/multimedia-team/ganv.git
 Vcs-Browser: https://salsa.debian.org/multimedia-team/ganv
+Rules-Requires-Root: no
 
 Package: libganv-1-1v5
 Architecture: any
