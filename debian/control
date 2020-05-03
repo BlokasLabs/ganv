@@ -1,7 +1,7 @@
 Source: ganv
 Section: libs
 Priority: optional
-Maintainer: Debian QA Group <packages@qa.debian.org>
+Maintainer: Debian Multimedia Maintainers <debian-multimedia@lists.debian.org>
 Build-Depends:
  debhelper-compat (= 13),
  gir1.2-gtk-2.0,
