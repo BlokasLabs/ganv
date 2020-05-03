@@ -7,7 +7,7 @@ ganv (1.6.0-1) unstable; urgency=medium
   * d/control:
     + Bump S-V to 4.5.0
     + Change Maintainer to Debian Multimedia Maintainers
-    + Add me as uploader
+    + Add me as uploader (Closes: #814941)
     + Use https for the homepage
     + Change Vcs-* to salsa
     + Set RRR: no
@@ -25,7 +25,7 @@ ganv (1.6.0-1) unstable; urgency=medium
   * Add d/upstream/metadata
   * Remove obsolete debian files
 
- -- Dennis Braun <d_braun@kabelmail.de>  Sun, 03 May 2020 10:24:54 +0200
+ -- Dennis Braun <d_braun@kabelmail.de>  Sun, 03 May 2020 10:38:49 +0200
 
 ganv (1.4.2~dfsg0-3) unstable; urgency=medium
 
