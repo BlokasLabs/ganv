@@ -2,13 +2,12 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Ganv
 Upstream-Contact: David Robillard <d@drobilla.net>
 Source: https://gitlab.com/drobilla/ganv/-/releases
-Copyright: 2007-2011 David Robillard <http://drobilla.net>
 License: GPL-3+
 
 Files: *
 Copyright:
   1997-2000 Free Software Foundation
-  2007-2014 David Robillard <http://drobilla.net>
+  2007-2020 David Robillard <http://drobilla.net>
 License: GPL-3+
 
 Files: waf
