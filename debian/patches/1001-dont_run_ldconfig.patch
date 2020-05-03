@@ -6,13 +6,15 @@ Forwarded: not-needed
  wscript |    1 -
  1 file changed, 1 deletion(-)
 
+Index: ganv/wscript
+===================================================================
 --- ganv.orig/wscript
 +++ ganv/wscript
-@@ -214,7 +214,6 @@
+@@ -230,7 +230,6 @@ def build(bld):
                  os.path.join('${DOCDIR}', 'ganv-0', 'html'),
                  bld.path.get_bld().ant_glob('doc-html/*'))
  
 -    bld.add_post_fun(autowaf.run_ldconfig)
  
- def test(ctx):
-     autowaf.pre_test(ctx, APPNAME)
+ def i18n(bld):
+     autowaf.build_i18n(bld, '..', 'ganv', APPNAME, ganv_source,
