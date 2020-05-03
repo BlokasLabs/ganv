@@ -1,3 +1,32 @@
+ganv (1.6.0-1) unstable; urgency=medium
+
+  * New upstream version 1.6.0
+  * Add symbols file
+  * Refresh patchset
+  * Use dh-compat instead of d/compat and bump to 13
+  * d/control:
+    + Bump S-V to 4.5.0
+    + Change Maintainer to Debian Multimedia Maintainers
+    + Add me as uploader
+    + Use https for the homepage
+    + Change Vcs-* to salsa
+    + Set RRR: no
+    + Add gir1.2-ganv-1.0 as Depends to libganv-dev
+  * d/coypright:
+    + Use https for all urls
+    + Change source to gitlab
+    + Update year
+    + Add me to the d/section
+  * Add ganv_bench to d/not-installed
+  * d/rules:
+    + Add hardening
+    + Remove obsolete get-orig-source, and LDFLAGS, REPACK_SH export
+  * Add d/upstream/signing-key.asc and update d/watch
+  * Add d/upstream/metadata
+  * Remove obsolete debian files
+
+ -- Dennis Braun <d_braun@kabelmail.de>  Sun, 03 May 2020 10:24:54 +0200
+
 ganv (1.4.2~dfsg0-3) unstable; urgency=medium
 
   * QA upload.
