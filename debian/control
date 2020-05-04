@@ -22,6 +22,7 @@ Rules-Requires-Root: no
 
 Package: libganv-1-1v5
 Architecture: any
+Multi-Arch: same
 Depends:
  ${misc:Depends},
  ${shlibs:Depends},
@@ -63,6 +64,7 @@ Description: canvas widget for graph-based interfaces (development files)
 Package: gir1.2-ganv-1.0
 Section: introspection
 Architecture: any
+Multi-Arch: same
 Depends:
  ${gir:Depends},
  ${misc:Depends},
