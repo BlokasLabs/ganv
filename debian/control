@@ -52,8 +52,7 @@ Depends:
  libgtk2.0-dev,
  libgtkmm-2.4-dev,
  pkg-config,
- ${misc:Depends},
- ${shlibs:Depends},
+ ${misc:Depends}
 Description: canvas widget for graph-based interfaces (development files)
  Ganv is an interactive Gtk canvas widget for graph-based interfaces
  (patchers, modular synthesizers, finite state automata, interactive
@@ -67,8 +66,7 @@ Architecture: any
 Multi-Arch: same
 Depends:
  ${gir:Depends},
- ${misc:Depends},
- ${shlibs:Depends},
+ ${misc:Depends}
 Description: GObject Introspection data for Ganv
  Ganv is an interactive Gtk canvas widget for graph-based interfaces
  (patchers, modular synthesizers, finite state automata, interactive
