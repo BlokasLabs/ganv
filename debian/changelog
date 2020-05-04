@@ -1,7 +1,6 @@
 ganv (1.6.0-1) unstable; urgency=medium
 
   * New upstream version 1.6.0
-  * Add symbols file
   * Refresh patchset
   * Use dh-compat instead of d/compat and bump to 13
   * d/control:
@@ -12,6 +11,8 @@ ganv (1.6.0-1) unstable; urgency=medium
     + Change Vcs-* to salsa
     + Set RRR: no
     + Add gir1.2-ganv-1.0 as Depends to libganv-dev
+    + Mark libganv-1-1v5 and gir1.2-ganv-1.0 as Multi-Arch: same
+    + Remove ${shlibs:Depends} from gir1.2-ganv-1.0 and libganv-dev
   * d/coypright:
     + Use https for all urls
     + Change source to gitlab
@@ -25,7 +26,7 @@ ganv (1.6.0-1) unstable; urgency=medium
   * Add d/upstream/metadata
   * Remove obsolete debian files
 
- -- Dennis Braun <d_braun@kabelmail.de>  Sun, 03 May 2020 10:38:49 +0200
+ -- Dennis Braun <d_braun@kabelmail.de>  Mon, 04 May 2020 19:47:32 +0200
 
 ganv (1.4.2~dfsg0-3) unstable; urgency=medium
 
