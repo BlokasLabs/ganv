@@ -18,13 +18,20 @@
  * Copyright 1997-2000 Free Software Foundation
  */
 
-#include "ganv/canvas.h"
-#include "ganv/node.h"
+#include "ganv-marshal.h"
+#include "ganv-private.h"
+#include "gettext.h"
 
-#include "./boilerplate.h"
-#include "./ganv-marshal.h"
-#include "./ganv-private.h"
-#include "./gettext.h"
+#include "ganv/item.h"
+#include "ganv/types.h"
+
+#include <gdk/gdk.h>
+#include <glib-object.h>
+#include <glib.h>
+#include <gtk/gtk.h>
+
+#include <stdarg.h>
+#include <stdio.h>
 
 /* All canvas items are derived from GanvItem.  The only information a GanvItem
  * contains is its parent canvas, its parent canvas item, its bounding box in
@@ -73,7 +80,8 @@ static GtkObjectClass* item_parent_class;
 static void
 ganv_item_init(GanvItem* item)
 {
-	GanvItemPrivate* impl = ganv_item_get_instance_private(item);
+	GanvItemPrivate* impl =
+	    (GanvItemPrivate*)ganv_item_get_instance_private(item);
 
 	item->object.flags |= GANV_ITEM_VISIBLE;
 	item->impl          = impl;
@@ -244,7 +252,7 @@ redraw_if_visible(GanvItem* item)
 static void
 ganv_item_dispose(GObject* object)
 {
-	GanvItem* item;
+	GanvItem* item = NULL;
 
 	g_return_if_fail(GANV_IS_ITEM(object));
 
@@ -313,6 +321,8 @@ ganv_item_unmap(GanvItem* item)
 static void
 ganv_item_update(GanvItem* item, int flags)
 {
+	(void)flags;
+
 	GTK_OBJECT_UNSET_FLAGS(item, GANV_ITEM_NEED_UPDATE);
 	GTK_OBJECT_UNSET_FLAGS(item, GANV_ITEM_NEED_VIS);
 }
@@ -321,6 +331,10 @@ ganv_item_update(GanvItem* item, int flags)
 static double
 ganv_item_point(GanvItem* item, double x, double y, GanvItem** actual_item)
 {
+	(void)item;
+	(void)x;
+	(void)y;
+
 	*actual_item = NULL;
 	return G_MAXDOUBLE;
 }
@@ -503,8 +517,8 @@ ganv_item_i2w(GanvItem* item, double* x, double* y)
 	  g_return_if_fail(x != NULL);
 	  g_return_if_fail(y != NULL);*/
 
-	double off_x;
-	double off_y;
+	double off_x = 0.0;
+	double off_y = 0.0;
 	ganv_item_i2w_offset(item, &off_x, &off_y);
 
 	*x += off_x;
@@ -514,8 +528,8 @@ ganv_item_i2w(GanvItem* item, double* x, double* y)
 void
 ganv_item_i2w_pair(GanvItem* item, double* x1, double* y1, double* x2, double* y2)
 {
-	double off_x;
-	double off_y;
+	double off_x = 0.0;
+	double off_y = 0.0;
 	ganv_item_i2w_offset(item, &off_x, &off_y);
 
 	*x1 += off_x;
@@ -536,8 +550,8 @@ ganv_item_i2w_pair(GanvItem* item, double* x1, double* y1, double* x2, double* y
 void
 ganv_item_w2i(GanvItem* item, double* x, double* y)
 {
-	double off_x;
-	double off_y;
+	double off_x = 0.0;
+	double off_y = 0.0;
 	ganv_item_i2w_offset(item, &off_x, &off_y);
 
 	*x -= off_x;
@@ -567,6 +581,8 @@ ganv_item_emit_event(GanvItem* item, GdkEvent* event, gint* finished)
 static void
 ganv_item_default_bounds(GanvItem* item, double* x1, double* y1, double* x2, double* y2)
 {
+	(void)item;
+
 	*x1 = *y1 = *x2 = *y2 = 0.0;
 }
 
@@ -633,8 +649,11 @@ boolean_handled_accumulator(GSignalInvocationHint* ihint,
                             const GValue*          handler_return,
                             gpointer               dummy)
 {
-	gboolean continue_emission;
-	gboolean signal_handled;
+	(void)ihint;
+	(void)dummy;
+
+	gboolean continue_emission = FALSE;
+	gboolean signal_handled    = FALSE;
 
 	signal_handled = g_value_get_boolean(handler_return);
 	g_value_set_boolean(return_accu, signal_handled);
@@ -647,9 +666,7 @@ boolean_handled_accumulator(GSignalInvocationHint* ihint,
 static void
 ganv_item_class_init(GanvItemClass* klass)
 {
-	GObjectClass* gobject_class;
-
-	gobject_class = (GObjectClass*)klass;
+	GObjectClass* gobject_class = (GObjectClass*)klass;
 
 	item_parent_class = (GtkObjectClass*)g_type_class_peek_parent(klass);
 

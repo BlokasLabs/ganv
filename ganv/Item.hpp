@@ -16,28 +16,27 @@
 #ifndef GANV_ITEM_HPP
 #define GANV_ITEM_HPP
 
-#include <assert.h>
-
-#include <glib.h>
-
-#include <sigc++/signal.h>
-#include <sigc++/trackable.h>
-
 #include "ganv/Canvas.hpp"
 #include "ganv/item.h"
 #include "ganv/wrap.hpp"
+
+#include <gdk/gdk.h>
+#include <glib-object.h>
+#include <glib.h>
+#include <gobject/gclosure.h>
+#include <gtk/gtk.h>
+#include <sigc++/signal.h>
+#include <sigc++/trackable.h>
 
 GANV_GLIB_WRAP(Item)
 
 namespace Ganv {
 
-class Canvas;
-
 /** An item on the canvas.
  */
 class Item : public sigc::trackable {
 public:
-	Item(GanvItem* gobj)
+	explicit Item(GanvItem* gobj)
 		: _gobj(gobj)
 	{
 		ganv_item_set_wrapper(gobj, this);
@@ -47,6 +46,12 @@ public:
 		}
 	}
 
+	Item(const Item&) = delete;
+	Item& operator=(const Item&) = delete;
+
+	Item(Item&&)  = delete;
+	Item& operator=(Item&&) = delete;
+
 	virtual ~Item() {
 		gtk_object_destroy(GTK_OBJECT(_gobj));
 	}
@@ -54,14 +59,14 @@ public:
 	RW_PROPERTY(double, x)
 	RW_PROPERTY(double, y)
 
-	METHOD0(ganv_item, raise);
-	METHOD0(ganv_item, lower);
-	METHOD2(ganv_item, move, double, dx, double, dy);
-	METHOD0(ganv_item, show);
-	METHOD0(ganv_item, hide);
-	METHOD2(ganv_item, i2w, double*, x, double*, y);
-	METHOD2(ganv_item, w2i, double*, x, double*, y);
-	METHOD0(ganv_item, grab_focus);
+	METHOD0(ganv_item, raise)
+	METHOD0(ganv_item, lower)
+	METHOD2(ganv_item, move, double, dx, double, dy)
+	METHOD0(ganv_item, show)
+	METHOD0(ganv_item, hide)
+	METHOD2(ganv_item, i2w, double*, x, double*, y)
+	METHOD2(ganv_item, w2i, double*, x, double*, y)
+	METHOD0(ganv_item, grab_focus)
 
 	Canvas* canvas() const {
 		return Glib::wrap(ganv_item_get_canvas(_gobj));
@@ -76,12 +81,9 @@ protected:
 	GanvItem* const _gobj;
 
 private:
-	static gboolean
-	on_item_event(GanvItem* canvasitem,
-	              GdkEvent* ev,
-	              void*     item)
+	static gboolean on_item_event(GanvItem*, GdkEvent* ev, void* item)
 	{
-		return ((Item*)item)->signal_event().emit(ev);
+		return static_cast<Item*>(item)->signal_event().emit(ev);
 	}
 };
 

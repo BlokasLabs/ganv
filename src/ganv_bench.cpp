@@ -13,24 +13,38 @@
  * with Ganv.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include "ganv/Canvas.hpp"
+#include "ganv/Circle.hpp"
+#include "ganv/Edge.hpp"
+#include "ganv/Module.hpp"
+#include "ganv/Port.hpp"
 
-#include <glibmm.h>
+#include <glibmm/main.h>
+#include <gtkmm/layout.h>
 #include <gtkmm/main.h>
+#include <gtkmm/object.h>
 #include <gtkmm/scrolledwindow.h>
 #include <gtkmm/window.h>
+#include <sigc++/functors/ptr_fun.h>
 
-#include "ganv/ganv.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <iosfwd>
+#include <vector>
+
+namespace Ganv {
+class Node;
+}
 
 using namespace std;
 using namespace Ganv;
 
 static const int MAX_NUM_PORTS = 16;
 
-vector<Node*> ins;
-vector<Node*> outs;
+static vector<Node*> ins;
+static vector<Node*> outs;
 
 static Module*
 make_module(Canvas* canvas)
@@ -39,8 +53,8 @@ make_module(Canvas* canvas)
 
 	snprintf(name, 8, "mod%d", rand() % 10000);
 	Module* m(new Module(*canvas, name,
-	                     rand() % (int)canvas->get_width(),
-	                     rand() % (int)canvas->get_height(),
+	                     rand() % static_cast<int>(canvas->get_width()),
+	                     rand() % static_cast<int>(canvas->get_height()),
 	                     true));
 
 	int n_ins = rand() % MAX_NUM_PORTS;
@@ -70,8 +84,8 @@ make_circle(Canvas* canvas)
 
 	snprintf(name, 8, "%d", rand() % 10000);
 	Circle* e(new Circle(*canvas, name,
-	                     rand() % (int)canvas->get_width(),
-	                     rand() % (int)canvas->get_height()));
+	                     rand() % static_cast<int>(canvas->get_width()),
+	                     rand() % static_cast<int>(canvas->get_height())));
 
 	ins.push_back(e);
 	outs.push_back(e);

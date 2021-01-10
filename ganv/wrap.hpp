@@ -13,10 +13,18 @@
  * with Ganv.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+// IWYU pragma: no_include "gettext.h"
+
 #ifndef GANV_WRAP_HPP
 #define GANV_WRAP_HPP
 
-#include <glib.h>
+#include "ganv/item.h"
+
+#include <glib-object.h>             // IWYU pragma: keep
+#include <glib.h>                    // IWYU pragma: keep
+#include <gobject/gclosure.h>        // IWYU pragma: keep
+#include <sigc++/functors/mem_fun.h> // IWYU pragma: keep
+#include <sigc++/signal.h>           // IWYU pragma: keep
 
 #define CONNECT_PROP_SIGNAL(gobj, name, notify, handler) \
 	g_signal_connect(gobj, "notify::" #name, \
@@ -25,7 +33,7 @@
 
 #define SIGNAL1(name, argtype) \
 public: \
-	virtual bool on_##name(argtype arg) { return true; } \
+	virtual bool on_##name(argtype) { return true; } \
 	sigc::signal<bool, argtype>& signal_##name() { return _signal_##name; } \
 private: \
 	sigc::signal<bool, argtype> _signal_##name;
@@ -33,27 +41,27 @@ private: \
 #define RW_PROPERTY(type, name) \
 	virtual type get_##name() const { \
 		type value; \
-		g_object_get(G_OBJECT(_gobj), #name, &value, NULL); \
+		g_object_get(G_OBJECT(_gobj), #name, &value, nullptr); \
 		return value; \
 	} \
 	virtual void set_##name(type value) { \
-		g_object_set(G_OBJECT(_gobj), #name, value, NULL); \
+		g_object_set(G_OBJECT(_gobj), #name, value, nullptr); \
 	} \
 	SIGNAL1(name, type) \
 	public:
 
 #define RW_OBJECT_PROPERTY(type, name) \
 	type get_##name() const { \
-		if (!_gobj) return NULL; \
+		if (!_gobj) return nullptr; \
 		Ganv##type ptr; \
-		g_object_get(G_OBJECT(_gobj), #name, &ptr, NULL); \
+		g_object_get(G_OBJECT(_gobj), #name, &ptr, nullptr); \
 		return Glib::wrap(ptr); \
 	} \
 	void set_##name(type value) { \
 		if (!_gobj) return; \
 		ganv_item_set(GANV_ITEM(_gobj), \
 		              #name, value->gobj(), \
-		              NULL); \
+		              nullptr); \
 	}
 
 #define METHOD0(prefix, name) \
@@ -85,9 +93,8 @@ private: \
 	virtual ret name() const { \
 		if (gobj()) { \
 			return Glib::wrap(prefix##_##name(gobj())); \
-		} else { \
-			return NULL; \
 		} \
+		return nullptr; \
 	}
 
 #define METHOD2(prefix, name, t1, a1, t2, a2) \
@@ -107,7 +114,7 @@ private: \
 
 #define GANV_GLIB_WRAP(Name) \
 	namespace Ganv { \
-	class Name; \
+	class Name; /* NOLINT(bugprone-macro-parentheses) */ \
 	} \
 	namespace Glib { \
 	/** Return a Ganv::CPPType wrapper for a CType. */ \
@@ -115,20 +122,18 @@ private: \
 	wrap(Ganv##Name* gobj) \
 	{ \
 		if (gobj) { \
-			return (Ganv::Name*)ganv_item_get_wrapper(GANV_ITEM(gobj)); \
-		} else { \
-			return NULL; \
+			return static_cast<Ganv::Name*>(ganv_item_get_wrapper(GANV_ITEM(gobj))); \
 		} \
+		return nullptr; \
 	} \
 	/** Return a Ganv::CPPType wrapper for a CType. */ \
 	static inline const Ganv::Name* \
 	wrap(const Ganv##Name* gobj) \
 	{ \
 		if (gobj) { \
-			return (const Ganv::Name*)ganv_item_get_wrapper(GANV_ITEM(gobj)); \
-		} else { \
-			return NULL; \
+			return static_cast<const Ganv::Name*>(ganv_item_get_wrapper(GANV_ITEM(gobj))); \
 		} \
+		return nullptr; \
 	} \
 	}
 
