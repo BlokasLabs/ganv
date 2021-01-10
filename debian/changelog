@@ -1,3 +1,10 @@
+ganv (1.8.0-1) unstable; urgency=medium
+
+  * New upstream version 1.8.0
+  * Bump S-V to 4.5.1
+
+ -- Dennis Braun <d_braun@kabelmail.de>  Sun, 10 Jan 2021 01:51:23 +0100
+
 ganv (1.6.0-1) unstable; urgency=medium
 
   * New upstream version 1.6.0
