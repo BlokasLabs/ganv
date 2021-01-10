@@ -16,21 +16,23 @@
 #ifndef GANV_MODULE_HPP
 #define GANV_MODULE_HPP
 
-#include <string>
-#include <vector>
-
-#include <gtkmm/container.h>
-
+#include "ganv/Box.hpp"
 #include "ganv/Canvas.hpp"
-#include "ganv/Node.hpp"
 #include "ganv/Port.hpp"
+#include "ganv/box.h"
+#include "ganv/item.h"
 #include "ganv/module.h"
+#include "ganv/types.h"
+#include "ganv/wrap.hpp"
+
+#include <glib.h>
+#include <gtkmm/widget.h>
+
+#include <string>
 
 GANV_GLIB_WRAP(Module)
 
 namespace Ganv {
-
-class Canvas;
 
 /** A rectangular Item which can hold a Port.
  *
@@ -58,15 +60,17 @@ public:
 		                             "border-width", 2.0,
 		                             "label", name.c_str(),
 		                             "draggable", TRUE,
-		                             NULL)))
-	{}
+		                             nullptr)))
+	{
+		(void)show_title;
+	}
 
 	template<typename P, typename C>
 	class iterator_base {
 	public:
 		iterator_base(GanvModule* m, guint i) : _module(m), _index(i) {}
 		template<typename T, typename U>
-		iterator_base(const iterator_base<T, U>& i)
+		explicit iterator_base(const iterator_base<T, U>& i)
 			: _module(i._module)
 			, _index(i._index)
 		{}
@@ -94,27 +98,27 @@ public:
 		guint       _index;
 	};
 
-	typedef iterator_base<Port, GanvPort>             iterator;
-	typedef iterator_base<const Port, const GanvPort> const_iterator;
+	using iterator       = iterator_base<Port, GanvPort>;
+	using const_iterator = iterator_base<const Port, const GanvPort>;
 
-	iterator       begin()       { return iterator(gobj(), 0); }
-	iterator       end()         { return iterator(gobj(), num_ports()); }
-	iterator       back()        { return iterator(gobj(), num_ports() - 1); }
-	const_iterator begin() const { return iterator(const_cast<GanvModule*>(gobj()), 0); }
-	const_iterator end()   const { return iterator(const_cast<GanvModule*>(gobj()), num_ports()); }
-	const_iterator back()  const { return iterator(const_cast<GanvModule*>(gobj()), num_ports() - 1); }
+	iterator       begin()       { return {gobj(), 0}; }
+	iterator       end()         { return {gobj(), num_ports()}; }
+	iterator       back()        { return {gobj(), num_ports() - 1}; }
+	const_iterator begin() const { return {const_cast<GanvModule*>(gobj()), 0}; }
+	const_iterator end()   const { return {const_cast<GanvModule*>(gobj()), num_ports()}; }
+	const_iterator back()  const { return {const_cast<GanvModule*>(gobj()), num_ports() - 1}; }
 
 	void embed(Gtk::Widget* widget) {
-		ganv_module_embed(gobj(), widget ? widget->gobj() : NULL);
+		ganv_module_embed(gobj(), widget ? widget->gobj() : nullptr);
 	}
 
 	Port* get_port(guint index) {
 		return Glib::wrap(ganv_module_get_port(gobj(), index));
 	}
 
-	METHOD2(ganv_module, for_each_port, GanvPortFunc, f, void*, data);
+	METHOD2(ganv_module, for_each_port, GanvPortFunc, f, void*, data)
 
-	METHODRET0(ganv_module, guint, num_ports);
+	METHODRET0(ganv_module, guint, num_ports)
 
 	RW_PROPERTY(gboolean, stacked)
 

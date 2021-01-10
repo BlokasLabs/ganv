@@ -16,20 +16,22 @@
 #ifndef GANV_EDGE_HPP
 #define GANV_EDGE_HPP
 
-#include <stdint.h>
-
-#include <gdk/gdkevents.h>
-
 #include "ganv/Canvas.hpp"
 #include "ganv/Item.hpp"
 #include "ganv/Node.hpp"
 #include "ganv/edge.h"
+#include "ganv/item.h"
+#include "ganv/types.h"
+#include "ganv/wrap.hpp"
+
+#include <glib-object.h>
+#include <glib.h>
+
+#include <cstdint>
 
 GANV_GLIB_WRAP(Edge)
 
 namespace Ganv {
-
-class Canvas;
 
 /** A edge (line) between two Node objects.
  *
@@ -48,16 +50,22 @@ public:
 		                               tail->gobj(),
 		                               head->gobj(),
 		                               "color", color,
-		                               "curved", (gboolean)curved,
-		                               "arrowhead", (gboolean)show_arrowhead,
-		                               NULL)))
+		                               "curved", static_cast<gboolean>(curved),
+		                               "arrowhead", static_cast<gboolean>(show_arrowhead),
+		                               nullptr)))
 	{}
 
-	Edge(GanvEdge* gobj)
+	explicit Edge(GanvEdge* gobj)
 		: Item(GANV_ITEM(gobj))
 	{}
 
-	virtual ~Edge() {
+	Edge(const Edge&) = delete;
+	Edge& operator=(const Edge& other) = delete;
+
+	Edge(Edge&&) = delete;
+	Edge& operator=(Edge&&) = delete;
+
+	~Edge() override {
 		if (_gobj && ganv_item_get_parent(_gobj)) {
 			g_object_unref(_gobj);
 		}
@@ -74,15 +82,11 @@ public:
 	RW_PROPERTY(guint,    color)
 	RW_PROPERTY(gdouble,  handle_radius)
 
-	METHODRETWRAP0(ganv_edge, Node*, get_tail);
-	METHODRETWRAP0(ganv_edge, Node*, get_head);
+	METHODRETWRAP0(ganv_edge, Node*, get_tail)
+	METHODRETWRAP0(ganv_edge, Node*, get_head)
 
-	GanvEdge*       gobj()       { return (GanvEdge*)_gobj; }
-	const GanvEdge* gobj() const { return (GanvEdge*)_gobj; }
-
-private:
-	Edge(const Edge& copy);
-	Edge& operator=(const Edge& other);
+	GanvEdge*       gobj()       { return reinterpret_cast<GanvEdge*>(_gobj); }
+	const GanvEdge* gobj() const { return reinterpret_cast<GanvEdge*>(_gobj); }
 };
 
 } // namespace Ganv

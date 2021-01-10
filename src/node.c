@@ -13,14 +13,27 @@
  * with Ganv.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "ganv/canvas.h"
-#include "ganv/node.h"
+#include "boilerplate.h"
+#include "color.h"
+#include "ganv-marshal.h"
+#include "ganv-private.h"
+#include "gettext.h"
 
-#include "./boilerplate.h"
-#include "./color.h"
-#include "./ganv-marshal.h"
-#include "./ganv-private.h"
-#include "./gettext.h"
+#include "ganv/canvas.h"
+#include "ganv/edge.h"
+#include "ganv/item.h"
+#include "ganv/node.h"
+#include "ganv/text.h"
+#include "ganv/types.h"
+
+#include <cairo.h>
+#include <gdk/gdk.h>
+#include <glib-object.h>
+#include <glib.h>
+#include <gtk/gtk.h>
+
+#include <math.h>
+#include <stddef.h>
 
 guint signal_moved;
 
@@ -52,7 +65,8 @@ enum {
 static void
 ganv_node_init(GanvNode* node)
 {
-	GanvNodePrivate* impl = ganv_node_get_instance_private(node);
+	GanvNodePrivate* impl =
+	    (GanvNodePrivate*)ganv_node_get_instance_private(node);
 
 	node->impl = impl;
 
@@ -115,6 +129,36 @@ ganv_node_destroy(GtkObject* object)
 	item->impl->canvas = NULL;
 }
 
+/// Expands the canvas to contain a moved/resized node if necessary
+static void
+ganv_node_expand_canvas(GanvNode* node)
+{
+	GanvItem*   item   = GANV_ITEM(node);
+	GanvCanvas* canvas = ganv_item_get_canvas(item);
+
+	if (item->impl->parent == ganv_canvas_root(canvas)) {
+		const double pad = 10.0;
+
+		double x1 = 0.0;
+		double y1 = 0.0;
+		double x2 = 0.0;
+		double y2 = 0.0;
+		ganv_item_get_bounds(item, &x1, &y1, &x2, &y2);
+
+		ganv_item_i2w(item, &x1, &y1);
+		ganv_item_i2w(item, &x2, &y2);
+
+		double canvas_w = 0.0;
+		double canvas_h = 0.0;
+		ganv_canvas_get_size(canvas, &canvas_w, &canvas_h);
+		if (x2 + pad > canvas_w || y2 + pad > canvas_h) {
+			ganv_canvas_resize(canvas,
+			                   MAX(x1 + pad, canvas_w),
+			                   MAX(y2 + pad, canvas_h));
+		}
+	}
+}
+
 static void
 ganv_node_update(GanvItem* item, int flags)
 {
@@ -129,12 +173,21 @@ ganv_node_update(GanvItem* item, int flags)
 	}
 
 	GANV_ITEM_CLASS(parent_class)->update(item, flags);
+
+	ganv_node_expand_canvas(node);
 }
 
 static void
 ganv_node_draw(GanvItem* item,
                cairo_t* cr, double cx, double cy, double cw, double ch)
 {
+	(void)item;
+	(void)cr;
+	(void)cx;
+	(void)cy;
+	(void)cw;
+	(void)ch;
+
 	/* TODO: Label is not drawn here because ports need to draw control
 	   rects then the label on top.  I can't see a way of solving this since
 	   there's no single time parent class draw needs to be called, so perhaps
@@ -154,17 +207,17 @@ ganv_node_set_property(GObject*      object,
 	GanvNodePrivate* impl = node->impl;
 
 	switch (prop_id) {
-		SET_CASE(DASH_LENGTH, double, impl->dash_length);
-		SET_CASE(DASH_OFFSET, double, impl->dash_offset);
-		SET_CASE(BORDER_WIDTH, double, impl->border_width);
-		SET_CASE(FILL_COLOR, uint, impl->fill_color);
-		SET_CASE(BORDER_COLOR, uint, impl->border_color);
-		SET_CASE(CAN_TAIL, boolean, impl->can_tail);
-		SET_CASE(CAN_HEAD, boolean, impl->can_head);
-		SET_CASE(IS_SOURCE, boolean, impl->is_source);
-		SET_CASE(HIGHLIGHTED, boolean, impl->highlighted);
-		SET_CASE(DRAGGABLE, boolean, impl->draggable);
-		SET_CASE(GRABBED, boolean, impl->grabbed);
+		SET_CASE(DASH_LENGTH, double, impl->dash_length)
+		SET_CASE(DASH_OFFSET, double, impl->dash_offset)
+		SET_CASE(BORDER_WIDTH, double, impl->border_width)
+		SET_CASE(FILL_COLOR, uint, impl->fill_color)
+		SET_CASE(BORDER_COLOR, uint, impl->border_color)
+		SET_CASE(CAN_TAIL, boolean, impl->can_tail)
+		SET_CASE(CAN_HEAD, boolean, impl->can_head)
+		SET_CASE(IS_SOURCE, boolean, impl->is_source)
+		SET_CASE(HIGHLIGHTED, boolean, impl->highlighted)
+		SET_CASE(DRAGGABLE, boolean, impl->draggable)
+		SET_CASE(GRABBED, boolean, impl->grabbed)
 	case PROP_PARTNER:
 		impl->partner = (GanvNode*)g_value_get_object(value);
 		break;
@@ -216,20 +269,20 @@ ganv_node_get_property(GObject*    object,
 	GanvNodePrivate* impl = node->impl;
 
 	switch (prop_id) {
-		GET_CASE(PARTNER, object, impl->partner);
-		GET_CASE(LABEL, string, impl->label ? impl->label->impl->text : NULL);
-		GET_CASE(DASH_LENGTH, double, impl->dash_length);
-		GET_CASE(DASH_OFFSET, double, impl->dash_offset);
-		GET_CASE(BORDER_WIDTH, double, impl->border_width);
-		GET_CASE(FILL_COLOR, uint, impl->fill_color);
-		GET_CASE(BORDER_COLOR, uint, impl->border_color);
-		GET_CASE(CAN_TAIL, boolean, impl->can_tail);
-		GET_CASE(CAN_HEAD, boolean, impl->can_head);
-		GET_CASE(IS_SOURCE, boolean, impl->is_source);
-		GET_CASE(SELECTED, boolean, impl->selected);
-		GET_CASE(HIGHLIGHTED, boolean, impl->highlighted);
-		GET_CASE(DRAGGABLE, boolean, impl->draggable);
-		GET_CASE(GRABBED, boolean, impl->grabbed);
+		GET_CASE(PARTNER, object, impl->partner)
+		GET_CASE(LABEL, string, impl->label ? impl->label->impl->text : NULL)
+		GET_CASE(DASH_LENGTH, double, impl->dash_length)
+		GET_CASE(DASH_OFFSET, double, impl->dash_offset)
+		GET_CASE(BORDER_WIDTH, double, impl->border_width)
+		GET_CASE(FILL_COLOR, uint, impl->fill_color)
+		GET_CASE(BORDER_COLOR, uint, impl->border_color)
+		GET_CASE(CAN_TAIL, boolean, impl->can_tail)
+		GET_CASE(CAN_HEAD, boolean, impl->can_head)
+		GET_CASE(IS_SOURCE, boolean, impl->is_source)
+		GET_CASE(SELECTED, boolean, impl->selected)
+		GET_CASE(HIGHLIGHTED, boolean, impl->highlighted)
+		GET_CASE(DRAGGABLE, boolean, impl->draggable)
+		GET_CASE(GRABBED, boolean, impl->grabbed)
 	case PROP_CANVAS:
 		g_value_set_object(value, ganv_item_get_canvas(GANV_ITEM(object)));
 		break;
@@ -247,6 +300,8 @@ ganv_node_default_tail_vector(const GanvNode* self,
                               double*         dx,
                               double*         dy)
 {
+	(void)head;
+
 	GanvCanvas* canvas = ganv_item_get_canvas(GANV_ITEM(self));
 
 	*x = GANV_ITEM(self)->impl->x;
@@ -274,6 +329,8 @@ ganv_node_default_head_vector(const GanvNode* self,
                               double*         dx,
                               double*         dy)
 {
+	(void)tail;
+
 	GanvCanvas* canvas = ganv_item_get_canvas(GANV_ITEM(self));
 
 	*x = GANV_ITEM(self)->impl->x;
@@ -434,9 +491,11 @@ ganv_node_default_event(GanvItem* item,
 	GanvCanvas* canvas = ganv_item_get_canvas(GANV_ITEM(node));
 
 	// FIXME: put these somewhere better
-	static double last_x, last_y;
-	static double drag_start_x, drag_start_y;
-	static gboolean dragging = FALSE;
+	static double   last_x       = NAN;
+	static double   last_y       = NAN;
+	static double   drag_start_x = NAN;
+	static double   drag_start_y = NAN;
+	static gboolean dragging     = FALSE;
 
 	switch (event->type) {
 	case GDK_ENTER_NOTIFY:
@@ -470,7 +529,7 @@ ganv_node_default_event(GanvItem* item,
 
 	case GDK_BUTTON_RELEASE:
 		if (dragging) {
-			gboolean selected;
+			gboolean selected = FALSE;
 			g_object_get(G_OBJECT(node), "selected", &selected, NULL);
 			ganv_canvas_ungrab_item(GANV_ITEM(node), event->button.time);
 			node->impl->grabbed = FALSE;
@@ -501,16 +560,16 @@ ganv_node_default_event(GanvItem* item,
 
 	case GDK_MOTION_NOTIFY:
 		if ((dragging && (event->motion.state & GDK_BUTTON1_MASK))) {
-			gboolean selected;
+			gboolean selected = FALSE;
 			g_object_get(G_OBJECT(node), "selected", &selected, NULL);
 
 			double new_x = event->motion.x;
 			double new_y = event->motion.y;
 
 			if (event->motion.is_hint) {
-				int t_x;
-				int t_y;
-				GdkModifierType state;
+				int             t_x   = 0;
+				int             t_y   = 0;
+				GdkModifierType state = (GdkModifierType)0;
 				gdk_window_get_pointer(event->motion.window, &t_x, &t_y, &state);
 				new_x = t_x;
 				new_y = t_y;

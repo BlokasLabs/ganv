@@ -9,7 +9,7 @@ from waflib.extras import autowaf
 # major increment <=> incompatible changes
 # minor increment <=> compatible changes (additions)
 # micro increment <=> no interface changes
-GANV_VERSION       = '1.6.0'
+GANV_VERSION       = '1.8.0'
 GANV_MAJOR_VERSION = '1'
 
 # Mandatory waf variables
@@ -40,6 +40,75 @@ def configure(conf):
     conf.load('compiler_cxx', cache=True)
     conf.load('autowaf', cache=True)
     autowaf.set_c_lang(conf, 'c99')
+    autowaf.set_cxx_lang(conf, 'c++11')
+
+    if Options.options.ultra_strict:
+        autowaf.add_compiler_flags(conf.env, 'c', {
+            'clang': [
+                '-Wno-bad-function-cast',
+                '-Wno-documentation',
+            ],
+            'gcc': [
+                '-Wno-bad-function-cast',
+            ]
+        })
+
+        autowaf.add_compiler_flags(conf.env, 'cxx', {
+            'clang': [
+                '-Wno-exit-time-destructors',
+                '-Wno-global-constructors',
+                '-Wno-missing-noreturn',
+                '-Wno-old-style-cast',
+                '-Wno-weak-vtables',
+                '-Wno-zero-as-null-pointer-constant',
+            ],
+            'gcc': [
+                '-Wno-effc++',
+                '-Wno-missing-noreturn',
+                '-Wno-old-style-cast',
+                '-Wno-useless-cast',
+                '-Wno-zero-as-null-pointer-constant',
+            ]
+        })
+
+        autowaf.add_compiler_flags(conf.env, '*', {
+            'clang': [
+                '-Wno-cast-qual',
+                '-Wno-covered-switch-default',
+                '-Wno-disabled-macro-expansion',
+                '-Wno-documentation-unknown-command',
+                '-Wno-double-promotion',
+                '-Wno-float-conversion',
+                '-Wno-float-equal',
+                '-Wno-implicit-fallthrough',
+                '-Wno-implicit-float-conversion',
+                '-Wno-padded',
+                '-Wno-reserved-id-macro',
+                '-Wno-shadow',
+                '-Wno-shorten-64-to-32',
+                '-Wno-sign-conversion',
+                '-Wno-switch-enum',
+                '-Wno-unused-macros',
+                '-Wno-used-but-marked-unused',
+            ],
+            'gcc': [
+                '-Wno-cast-function-type',
+                '-Wno-cast-qual',
+                '-Wno-conversion',
+                '-Wno-deprecated-declarations',
+                '-Wno-double-promotion',
+                '-Wno-float-conversion',
+                '-Wno-float-equal',
+                '-Wno-format',
+                '-Wno-implicit-fallthrough',
+                '-Wno-padded',
+                '-Wno-pedantic',
+                '-Wno-shadow',
+                '-Wno-sign-conversion',
+                '-Wno-switch-enum',
+                '-Wno-unused-macros',
+            ],
+        })
 
     conf.check_pkg('gtk+-2.0', uselib_store='GTK', system=True)
     conf.check_pkg('gtkmm-2.4 >= 2.10.0', uselib_store='GTKMM', system=True)
@@ -47,6 +116,7 @@ def configure(conf):
     if Options.options.gir:
         conf.check_pkg('gobject-introspection-1.0',
                        uselib_store='GIR',
+                       system=True,
                        mandatory=False)
         conf.find_program('g-ir-doc-tool', var='G_IR_DOC_TOOL', mandatory=False)
         conf.find_program('yelp-build', var='YELP_BUILD', mandatory=False)
@@ -70,6 +140,8 @@ def configure(conf):
                             header_name = 'libintl.h',
                             lib         = 'intl',
                             define_name = 'ENABLE_NLS',
+                            return_type = 'char*',
+                            arg_types   = 'const char*,const char*',
                             mandatory   = False)
 
     autowaf.set_lib_env(conf, 'ganv', GANV_VERSION)
@@ -112,7 +184,7 @@ def build(bld):
 
     # Pkgconfig file
     autowaf.build_pc(bld, 'GANV', GANV_VERSION, GANV_MAJOR_VERSION,
-                     'GTKMM AGRAPH',
+                     'GTK GTKMM AGRAPH',
                      {'GANV_MAJOR_VERSION' : GANV_MAJOR_VERSION})
 
     bld(rule = 'glib-genmarshal --prefix=ganv_marshal --header ${SRC} > ${TGT}',
@@ -134,7 +206,7 @@ def build(bld):
               includes        = ['.', './src'],
               name            = 'libganv',
               target          = 'ganv-%s' % GANV_MAJOR_VERSION,
-              uselib          = 'GTKMM AGRAPH',
+              uselib          = 'GTK GTKMM AGRAPH',
               vnum            = GANV_VERSION,
               install_path    = '${LIBDIR}')
     if bld.is_defined('ENABLE_NLS'):
@@ -145,7 +217,7 @@ def build(bld):
         source       = 'src/ganv_bench.cpp',
         includes     = ['.', './src'],
         use          = 'libganv',
-        uselib       = 'GTKMM AGRAPH',
+        uselib       = 'GTK GTKMM AGRAPH',
         target       = 'src/ganv_bench')
 
     if bld.env.BUILD_TESTS:
@@ -162,7 +234,7 @@ def build(bld):
             includes     = ['.', './src'],
             name         = 'libganv_profiled',
             target       = 'ganv_profiled',
-            uselib       = 'GTKMM AGRAPH',
+            uselib       = 'GTK GTKMM AGRAPH',
             install_path = '',
             cflags       = test_cflags,
             linkflags    = test_linkflags)
@@ -173,7 +245,7 @@ def build(bld):
             includes     = ['.', './src'],
             use          = 'libganv_profiled',
             lib          = test_libs,
-            uselib       = 'GTKMM AGRAPH',
+            uselib       = 'GTK GTKMM AGRAPH',
             target       = 'src/ganv_test',
             cflags       = test_cflags,
             linkflags    = test_linkflags)

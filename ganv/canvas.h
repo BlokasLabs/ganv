@@ -16,15 +16,14 @@
 #ifndef GANV_CANVAS_H
 #define GANV_CANVAS_H
 
-#include <stdarg.h>
+#include "ganv/item.h"
+#include "ganv/types.h"
 
 #include <cairo.h>
+#include <gdk/gdk.h>
+#include <glib-object.h>
+#include <glib.h>
 #include <gtk/gtk.h>
-
-#include "ganv/canvas.h"
-#include "ganv/types.h"
-#include "ganv/edge.h"
-#include "ganv/item.h"
 
 G_BEGIN_DECLS
 
@@ -34,6 +33,8 @@ G_BEGIN_DECLS
 #define GANV_IS_CANVAS(obj)         (GTK_CHECK_TYPE((obj), GANV_TYPE_CANVAS))
 #define GANV_IS_CANVAS_CLASS(klass) (GTK_CHECK_CLASS_TYPE((klass), GANV_TYPE_CANVAS))
 #define GANV_CANVAS_GET_CLASS(obj)  (GTK_CHECK_GET_CLASS((obj), GANV_TYPE_CANVAS, GanvCanvasClass))
+
+struct _GanvCanvasClass;
 
 typedef struct GanvCanvasImpl   GanvCanvasPrivate;
 typedef struct _GanvCanvasClass GanvCanvasClass;
@@ -132,6 +133,14 @@ ganv_canvas_clear(GanvCanvas* canvas);
  */
 gboolean
 ganv_canvas_empty(const GanvCanvas* canvas);
+
+/**
+ * ganv_canvas_get_size:
+ *
+ * Gets the width and height of the canvas.
+ */
+void
+ganv_canvas_get_size(GanvCanvas* canvas, double* width, double* height);
 
 /**
  * ganv_canvas_resize:
