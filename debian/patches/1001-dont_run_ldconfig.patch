@@ -10,7 +10,7 @@ Index: ganv/wscript
 ===================================================================
 --- ganv.orig/wscript
 +++ ganv/wscript
-@@ -230,7 +230,6 @@ def build(bld):
+@@ -302,7 +302,6 @@ def build(bld):
                  os.path.join('${DOCDIR}', 'ganv-0', 'html'),
                  bld.path.get_bld().ant_glob('doc-html/*'))
  
