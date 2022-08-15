@@ -40,7 +40,6 @@
 #include "ganv/node.h"
 #include "ganv/port.h"
 #include "ganv/types.h"
-#include "ganv_config.h"
 
 #include <cairo-pdf.h>
 #include <cairo-ps.h>
@@ -89,9 +88,9 @@
 #    define _BLD_cdt 0
 #    define _PACKAGE_ast 0
 #    include <arith.h>
+#    include <cgraph.h>
 #    include <gvc.h>
 #    include <gvcext.h>
-#    include <types.h>
 #endif
 #ifdef GANV_FDGL
 #    include "./fdgl.hpp"
@@ -2662,6 +2661,8 @@ ganv_canvas_arrange(GanvCanvas* canvas)
 		const double y = GANV_ITEM(*i)->impl->y;
 		g_signal_emit(*i, signal_moved, 0, x, y, NULL);
 	}
+#else
+    (void)canvas;
 #endif
 }
 
@@ -2739,6 +2740,9 @@ ganv_canvas_export_dot(GanvCanvas* canvas, const char* filename)
 #ifdef HAVE_AGRAPH
 	GVNodes nodes = canvas->impl->layout_dot(filename);
 	nodes.cleanup();
+#else
+    (void)canvas;
+    (void)filename;
 #endif
 }
 
