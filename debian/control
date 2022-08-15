@@ -12,6 +12,7 @@ Build-Depends:
  libgraphviz-dev,
  libgtk2.0-dev,
  libgtkmm-2.4-dev,
+ meson,
  pkg-config,
  python3,
 Standards-Version: 4.5.1
