@@ -1,3 +1,16 @@
+ganv (1.8.2-1) UNRELEASED; urgency=medium
+
+  * New upstream version 1.8.2
+  * Build with meson
+  * Bump Standards Version to 4.6.1
+  * Drop obsolete ldconfig patch
+  * d/copyright: Remove waf entry and BSD-3-clause license
+  * d/copyright: Bump years
+  * Update libganv-dev.install
+  * Add salsa ci config
+
+ -- Dennis Braun <d_braun@kabelmail.de>  Thu, 18 Aug 2022 16:30:11 +0200
+
 ganv (1.8.0-1) unstable; urgency=medium
 
   * New upstream version 1.8.0
