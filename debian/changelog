@@ -8,8 +8,9 @@ ganv (1.8.2-1) UNRELEASED; urgency=medium
   * d/copyright: Bump years
   * Update libganv-dev.install
   * Add salsa ci config
+  * d/gbp.conf: Remove wrong compression
 
- -- Dennis Braun <d_braun@kabelmail.de>  Thu, 18 Aug 2022 16:30:11 +0200
+ -- Dennis Braun <d_braun@kabelmail.de>  Thu, 18 Aug 2022 16:49:17 +0200
 
 ganv (1.8.0-1) unstable; urgency=medium
 
