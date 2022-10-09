@@ -1,4 +1,4 @@
-ganv (1.8.2-1) UNRELEASED; urgency=medium
+ganv (1.8.2-1) unstable; urgency=medium
 
   * New upstream version 1.8.2
   * Build with meson
@@ -10,7 +10,7 @@ ganv (1.8.2-1) UNRELEASED; urgency=medium
   * Add salsa ci config
   * d/gbp.conf: Remove wrong compression
 
- -- Dennis Braun <d_braun@kabelmail.de>  Thu, 18 Aug 2022 16:49:17 +0200
+ -- Dennis Braun <d_braun@kabelmail.de>  Sun, 09 Oct 2022 17:14:01 +0200
 
 ganv (1.8.0-1) unstable; urgency=medium
 
