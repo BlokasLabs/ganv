@@ -1,3 +1,9 @@
+ganv (1.8.2-2) untable; urgency=medium
+
+  * Rebuilt for trixie.
+
+ -- Giedrius Trainavičius <giedrius@blokas.io>  Thu, 20 Nov 2025 09:58:59 +0200
+
 ganv (1.8.2-1) unstable; urgency=medium
 
   * New upstream version 1.8.2
